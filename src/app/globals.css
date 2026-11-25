@@ -1,26 +1,87 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* Colours and type from the Farm Management System canvas. */
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-space-grotesk), var(--font-inter), ui-sans-serif, sans-serif;
+
+  --color-canvas: #f4f5f0;
+  --color-surface: #ffffff;
+  --color-subtle: #f7f8f4;
+  --color-ink: #1b2b1e;
+  --color-muted: #4b5a4d;
+  --color-line: #e1e5db;
+  --color-line-soft: #eef0ea;
+  --color-field: #c5ccbe;
+  --color-track: #e6e9e0;
+
+  --color-brand: #2f6b3a;
+  --color-brand-dark: #1f4d28;
+  --color-brand-soft: #a9cfa0;
+  --color-forest: #1e3a24;
+  --color-forest-hover: #2a4c31;
+  --color-forest-line: #36573d;
+  --color-leaf: #9bc88f;
+  --color-on-forest: #d7e3d3;
+  --color-on-forest-muted: #b9cbb5;
+
+  --color-ok-bg: #e3f0e3;
+  --color-ok-fg: #1f5a2a;
+  --color-warn-bg: #fbebd5;
+  --color-warn-fg: #8a4b0f;
+  --color-info-bg: #e1eaf7;
+  --color-info-fg: #1e4a85;
+  --color-bad-bg: #fbe1dd;
+  --color-bad-fg: #9a2617;
+  --color-neutral-bg: #ececec;
+  --color-neutral-fg: #454545;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+  }
+  h1, h2, h3 {
+    @apply font-display;
+  }
+  a {
+    @apply text-brand hover:text-brand-dark;
+  }
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@utility card {
+  @apply rounded-2xl border border-line bg-surface;
+}
+@utility label {
+  @apply text-[13px] font-semibold text-ink;
+}
+@utility input {
+  @apply min-h-11 w-full rounded-[10px] border border-field bg-surface px-3 text-[15px] text-ink placeholder:text-muted/70 focus:outline-2 focus:outline-offset-1 focus:outline-brand;
+}
+@utility textarea {
+  @apply input py-3;
+}
+@utility btn {
+  @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-[10px] px-4 text-[15px] font-semibold no-underline transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+}
+@utility btn-primary {
+  @apply btn bg-brand text-white hover:bg-brand-dark hover:text-white;
+}
+@utility btn-secondary {
+  @apply btn border border-field bg-surface text-ink hover:bg-subtle hover:text-ink;
+}
+@utility btn-danger {
+  @apply btn border border-field bg-surface text-bad-fg hover:bg-bad-bg hover:text-bad-fg;
+}
+@utility btn-sm {
+  @apply min-h-9 px-3 text-[13px];
+}
+@utility th {
+  @apply px-4 py-3 text-left text-[13px] font-semibold text-muted;
+}
+@utility td {
+  @apply px-4 py-3;
 }
