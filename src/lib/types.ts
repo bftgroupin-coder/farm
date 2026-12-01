@@ -35,6 +35,8 @@ export interface Cow {
   lactation: Lactation;
   avgMilk?: number;
   lastCalving?: string;
+  /** Current asking / book value in rupees. Unset until the owner enters one. */
+  price?: number;
   notes?: string;
   createdAt: string;
 }
@@ -57,9 +59,21 @@ export interface Vaccination {
   createdBy: string;
 }
 
+/** Goats bought together on one day. Each goat belongs to exactly one batch. */
+export interface GoatBatch {
+  id: string;
+  name: string;
+  purchaseDate: string;
+  seller?: string;
+  createdBy: string;
+  createdAt: string;
+}
+
 /** A goat bought to be fattened and sold. Weights are in kg, money in rupees. */
 export interface Goat {
   id: string;
+  /** The batch it was bought in. */
+  batchId: string;
   tag: string;
   purchaseDate: string;
   purchaseWeight: number;
@@ -162,6 +176,7 @@ export interface FarmData {
   cows: Cow[];
   health: HealthRecord[];
   vaccinations: Vaccination[];
+  goatBatches: GoatBatch[];
   goats: Goat[];
   milk: MilkRecord[];
   supply: SupplyRecord[];

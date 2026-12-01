@@ -29,5 +29,5 @@ export async function login(_prev: ActionState, fd: FormData): Promise<ActionSta
 
 export async function logout() {
   await endSession();
-  redirect("/login");
+  redirect("/");
 }

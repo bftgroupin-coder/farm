@@ -1,5 +1,6 @@
 import "server-only";
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { cacheLife } from "next/cache";
 import { cookies } from "next/headers";
 
 const COOKIE = "farm_session";
@@ -42,7 +43,14 @@ function decode(token: string): SessionPayload | null {
   }
 }
 
+/**
+ * Private cache scope: reading the cookie and checking expiry against the clock
+ * is request- and time-dependent, which is what "use cache: private" is for.
+ * It is never stored on the server, only reused within the request / browser.
+ */
 export async function getSessionUserId(): Promise<string | null> {
+  "use cache: private";
+  cacheLife("minutes");
   const token = (await cookies()).get(COOKIE)?.value;
   return token ? (decode(token)?.uid ?? null) : null;
 }

@@ -15,13 +15,14 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
 });
 
 export function homeFor(role: Role) {
-  return role === "authority" ? "/dashboard" : "/staff";
+  // Dashboard is built last; until then the owner lands on Goats.
+  return role === "authority" ? "/goats" : "/staff";
 }
 
 /** Any signed-in user. Redirects to login otherwise. */
 export async function requireUser(): Promise<SessionUser> {
   const user = await getCurrentUser();
-  if (!user) redirect("/login");
+  if (!user) redirect("/");
   return user;
 }
 

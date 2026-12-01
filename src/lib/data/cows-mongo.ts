@@ -1,0 +1,92 @@
+import "server-only";
+import { MongoServerError } from "mongodb";
+import { collection, NO_MONGO_ID } from "@/lib/collections";
+import { FormError } from "@/lib/form";
+import type { Cow, HealthRecord, Vaccination } from "@/lib/types";
+import type { CowChanges, CowStore } from "./cows";
+
+/** Cow data on MongoDB: the `cows`, `health` and `vaccinations` collections. */
+
+const DUPLICATE_KEY = 11000;
+
+/** Split changes into $set and $unset: an undefined value clears the field. */
+function toUpdate(changes: Partial<Cow>) {
+  const set: Partial<Cow> = {};
+  const unset: Partial<Record<keyof Cow, "">> = {};
+  for (const [key, value] of Object.entries(changes) as [keyof Cow, unknown][]) {
+    if (value === undefined) unset[key] = "";
+    else (set as Record<string, unknown>)[key] = value;
+  }
+  return {
+    ...(Object.keys(set).length ? { $set: set } : {}),
+    ...(Object.keys(unset).length ? { $unset: unset } : {}),
+  };
+}
+
+async function assertCowExists(cowId: string) {
+  if (!(await (await collection("cows")).countDocuments({ id: cowId }, { limit: 1 }))) {
+    throw new FormError("That cow no longer exists.");
+  }
+}
+
+export const mongoCowStore: CowStore = {
+  async listCows() {
+    return (await collection("cows")).find({}, NO_MONGO_ID).toArray();
+  },
+
+  async getCow(id) {
+    return (await collection("cows")).findOne({ id }, NO_MONGO_ID);
+  },
+
+  async listVaccinations() {
+    return (await collection("vaccinations")).find({}, NO_MONGO_ID).sort({ date: -1 }).toArray();
+  },
+
+  async listHealthRecords(cowId) {
+    return (await collection("health")).find({ cowId }, NO_MONGO_ID).sort({ date: -1 }).toArray();
+  },
+
+  async createCow(cow) {
+    try {
+      // insertOne adds _id to the object it's given; pass a copy.
+      await (await collection("cows")).insertOne({ ...cow });
+    } catch (err) {
+      if (err instanceof MongoServerError && err.code === DUPLICATE_KEY) {
+        throw new FormError(`A cow with tag ${cow.tag} already exists.`);
+      }
+      throw err;
+    }
+  },
+
+  async updateCow(id: string, changes: CowChanges) {
+    const res = await (await collection("cows")).updateOne({ id }, toUpdate(changes));
+    if (res.matchedCount === 0) throw new FormError("That cow no longer exists.");
+  },
+
+  async setPrice(id, price) {
+    const cow = await (await collection("cows")).findOneAndUpdate({ id }, toUpdate({ price }), {
+      returnDocument: "after",
+      projection: { _id: 0 },
+    });
+    if (!cow) throw new FormError("That cow no longer exists.");
+    return cow;
+  },
+
+  async removeCow(id) {
+    await Promise.all([
+      (await collection("cows")).deleteOne({ id }),
+      (await collection("health")).deleteMany({ cowId: id }),
+      (await collection("vaccinations")).deleteMany({ cowId: id }),
+    ]);
+  },
+
+  async addHealthRecord(record: HealthRecord) {
+    await assertCowExists(record.cowId);
+    await (await collection("health")).insertOne({ ...record });
+  },
+
+  async addVaccination(record: Vaccination) {
+    await assertCowExists(record.cowId);
+    await (await collection("vaccinations")).insertOne({ ...record });
+  },
+};

@@ -24,6 +24,7 @@ async function load(): Promise<FarmData> {
     const data = JSON.parse(await readFile(DB_FILE, "utf8")) as FarmData;
     // Farms created before goats were added have no goats list yet.
     data.goats ??= [];
+    data.goatBatches ??= [];
     return data;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;

@@ -34,6 +34,7 @@ export async function buildSeed(demo: boolean): Promise<FarmData> {
     cows: [],
     health: [],
     vaccinations: [],
+    goatBatches: [],
     goats: [],
     milk: [],
     supply: [],
@@ -57,6 +58,8 @@ export async function buildSeed(demo: boolean): Promise<FarmData> {
     cow({ tag: "C-036", name: "Radha", breed: "Sahiwal", birthDate: addDays(today, -800), shed: "Shed B", health: "Healthy", lactation: "Heifer" }),
   ];
   const byTag = (t: string) => data.cows.find((c) => c.tag === t)!.id;
+  const prices: Record<string, number> = { "C-003": 72000, "C-008": 65000, "C-014": 48000, "C-022": 85000, "C-027": 70000, "C-031": 55000 };
+  for (const c of data.cows) if (prices[c.tag]) c.price = prices[c.tag];
 
   for (const c of data.cows) {
     data.vaccinations.push(
@@ -67,14 +70,22 @@ export async function buildSeed(demo: boolean): Promise<FarmData> {
   }
   data.health.push({ id: randomUUID(), cowId: byTag("C-014"), date: addDays(today, -2), title: "Mastitis — under treatment", details: "Antibiotic course, 5 days", createdBy: ownerId });
 
-  const goat = (tag: string, daysAgo: number, purchaseWeight: number, purchasePrice: number) =>
-    data.goats.push({ id: randomUUID(), tag, purchaseDate: addDays(today, -daysAgo), purchaseWeight, purchasePrice, seller: "Weekly market", createdBy: ownerId, createdAt: now });
-  goat("G001", 75, 15, 2500);
-  goat("G002", 75, 18, 2800);
-  goat("G003", 75, 20, 3000);
-  goat("G004", 60, 12, 2200);
-  goat("G005", 60, 25, 3500);
-  goat("G006", 120, 16, 2600);
+  // Two batches, bought on different days: G006 (Batch 1) is sold, G001–G005 (Batch 2) are still on the farm.
+  const batch = (name: string, daysAgo: number) => {
+    const b = { id: randomUUID(), name, purchaseDate: addDays(today, -daysAgo), seller: "Weekly market", createdBy: ownerId, createdAt: now };
+    data.goatBatches.push(b);
+    return b;
+  };
+  const goat = (b: { id: string; purchaseDate: string }, tag: string, purchaseWeight: number, purchasePrice: number) =>
+    data.goats.push({ id: randomUUID(), batchId: b.id, tag, purchaseDate: b.purchaseDate, purchaseWeight, purchasePrice, seller: "Weekly market", createdBy: ownerId, createdAt: now });
+  const b1 = batch("Batch 1", 120);
+  const b2 = batch("Batch 2", 75);
+  goat(b2, "G001", 15, 2500);
+  goat(b2, "G002", 18, 2800);
+  goat(b2, "G003", 20, 3000);
+  goat(b2, "G004", 12, 2200);
+  goat(b2, "G005", 25, 3500);
+  goat(b1, "G006", 16, 2600);
   data.goats.at(-1)!.sale = { date: addDays(today, -10), weight: 23, amount: 4600, buyer: "Local trader", recordedBy: ownerId };
 
   const yields = [[210, 162], [212, 168], [205, 160], [220, 170], [216, 168], [218, 177], [214, 172]];
