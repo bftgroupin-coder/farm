@@ -1,0 +1,61 @@
+import "server-only";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { buildSeed } from "./seed";
+import type { FarmData } from "./types";
+
+/**
+ * A tiny JSON-file store. Good for a single farm running on one server.
+ * Every write goes through `mutate`, which serialises writes so two
+ * requests can't overwrite each other's changes.
+ *
+ * To move to a real database later, keep these function signatures and
+ * swap the implementation.
+ */
+
+export const DATA_DIR = path.join(/* turbopackIgnore: true */ process.cwd(), "data");
+export const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
+const DB_FILE = path.join(DATA_DIR, "farm.json");
+
+let writeChain: Promise<unknown> = Promise.resolve();
+
+async function load(): Promise<FarmData> {
+  try {
+    const data = JSON.parse(await readFile(DB_FILE, "utf8")) as FarmData;
+    // Farms created before goats were added have no goats list yet.
+    data.goats ??= [];
+    data.goatBatches ??= [];
+    return data;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    const seeded = await buildSeed(process.env.FARM_SEED_DEMO !== "false");
+    await save(seeded);
+    return seeded;
+  }
+}
+
+async function save(data: FarmData) {
+  await mkdir(DATA_DIR, { recursive: true });
+  const tmp = `${DB_FILE}.${process.pid}.tmp`;
+  await writeFile(tmp, JSON.stringify(data, null, 2), "utf8");
+  await rename(tmp, DB_FILE);
+}
+
+/** Read the whole farm. Always call this after an auth check. */
+export async function readDb(): Promise<FarmData> {
+  // Wait for in-flight writes so readers never see a half-applied change.
+  await writeChain.catch(() => {});
+  return load();
+}
+
+/** Apply a change and persist it. The callback may return a value. */
+export function mutate<T>(fn: (data: FarmData) => T | Promise<T>): Promise<T> {
+  const run = writeChain.catch(() => {}).then(async () => {
+    const data = await load();
+    const result = await fn(data);
+    await save(data);
+    return result;
+  });
+  writeChain = run;
+  return run;
+}
