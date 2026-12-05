@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
 import { removeGoatBatch } from "@/app/actions/goats";
 import { ActionForm, SubmitButton } from "@/components/action-form";
@@ -59,6 +60,8 @@ function summarise(batch: GoatBatch, goats: Goat[]): BatchSummary {
 
 async function GoatBatches({ searchParams }: { searchParams: PageProps<"/goats">["searchParams"] }) {
   await requireAuthority();
+  // "Today" (days on farm) is per request: keep it out of prefetch renders.
+  await connection();
   const [batchList, goats, params] = await Promise.all([listBatches(), listGoats(), searchParams]);
   const today = todayISO();
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);

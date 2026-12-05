@@ -53,6 +53,14 @@ export const localCowStore: CowStore = {
     await mutate((db) => apply(findCow(db, id), changes));
   },
 
+  async editCow(id, change) {
+    return mutate((db) => {
+      const cow = findCow(db, id);
+      apply(cow, change(structuredClone(cow)));
+      return cow;
+    });
+  },
+
   async setPrice(id, price) {
     return mutate((db) => {
       const cow = findCow(db, id);

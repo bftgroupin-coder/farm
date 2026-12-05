@@ -10,7 +10,7 @@ const LINKS = [
   { href: "/goats/vaccination", label: "Goat Vaccination" },
   { href: "/milk", label: "Milk Production" },
   { href: "/expenses", label: "Expenses" },
-  { href: "/activity", label: "Staff Activity" },
+  { href: "/profit", label: "Profit & Loss" },
   { href: "/salary", label: "Staff Salary" },
 ] as const;
 

@@ -10,6 +10,9 @@ import type {
   HealthRecord,
   MilkRecord,
   Routine,
+  SalaryPayment,
+  StaffDays,
+  StaffMember,
   SupplyRecord,
   TaskDone,
   User,
@@ -47,6 +50,9 @@ export interface Collections {
   routines: Routine;
   taskDone: TaskDone;
   activity: ActivityLog;
+  staff: StaffMember;
+  salaryPayments: SalaryPayment;
+  staffDays: StaffDays;
 }
 
 export type CollectionName = keyof Collections;
@@ -84,4 +90,7 @@ export const INDEXES: { [K in CollectionName]: IndexDescription[] } = {
     { key: { userId: 1, date: -1 }, name: "user_date" },
     { key: { seen: 1 }, name: "seen" },
   ],
+  staff: [byId],
+  salaryPayments: [byId, { key: { date: -1 }, name: "date" }, { key: { staffId: 1, date: -1 }, name: "staff_date" }],
+  staffDays: [{ key: { staffId: 1, month: 1 }, name: "staff_month_unique", unique: true }],
 };

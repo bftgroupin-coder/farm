@@ -35,6 +35,17 @@
   --color-bad-fg: #9a2617;
   --color-neutral-bg: #ececec;
   --color-neutral-fg: #454545;
+  --color-violet-bg: #ece5f6;
+  --color-violet-fg: #4e2e85;
+  --color-calf-bg: #fdf3e4;
+  --color-calf-fg: #6e4210;
+
+  /* Chart series. Income is a step brighter than brand green: the brand green
+     fails the dataviz chroma check and reads gray next to the expense amber. */
+  --color-income: #2b7a3b;
+  --color-expense: #e0a15c;
+  --color-bar-track: #f1f3ee;
+  --color-loss: #a33a2a;
 }
 
 @layer base {

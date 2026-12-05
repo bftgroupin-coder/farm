@@ -5,27 +5,35 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAuthority } from "@/lib/auth";
 import * as cows from "@/lib/data/cows";
+import { todayISO } from "@/lib/dates";
+import { currentPregnancy, owesCalfToSeller } from "@/lib/farm";
 import { date, FormError, num, oneOf, optionalText, text } from "@/lib/form";
-import { HEALTH_STATUSES, LACTATION_STATES, type ActionState, type Cow } from "@/lib/types";
+import {
+  CALF_SEXES,
+  COW_SOURCES,
+  HEALTH_STATUSES,
+  LACTATION_STATES,
+  PAYMENT_STATES,
+  type ActionState,
+  type Cow,
+  type Pregnancy,
+} from "@/lib/types";
 import { run } from "./run";
 
 export async function addCow(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAuthority();
   let newId = "";
   const result = await run(async () => {
+    const tag = text(fd, "tag", { required: true, max: 20 }).toUpperCase();
+    const details = readDetails(fd);
+    const origin = readOrigin(fd);
+    const pregnancy = readPregnancy(fd);
     const cow: Cow = {
       id: randomUUID(),
-      tag: text(fd, "tag", { required: true, max: 20 }).toUpperCase(),
-      name: text(fd, "name", { required: true, max: 60 }),
-      breed: text(fd, "breed", { max: 60 }) || "Unknown",
-      birthDate: date(fd, "birthDate"),
-      shed: text(fd, "shed", { max: 40 }) || "—",
-      health: oneOf(fd, "health", HEALTH_STATUSES),
-      lactation: oneOf(fd, "lactation", LACTATION_STATES),
-      avgMilk: num(fd, "avgMilk", { max: 100 }),
-      lastCalving: date(fd, "lastCalving"),
-      price: num(fd, "price", { max: 1e8 }),
-      notes: optionalText(fd, "notes"),
+      tag,
+      ...details,
+      ...origin,
+      pregnancies: pregnancy ? [newPregnancy(pregnancy)] : undefined,
       createdAt: new Date().toISOString(),
     };
     // Leave optional fields out instead of storing them as null.
@@ -40,18 +48,73 @@ export async function addCow(_prev: ActionState, fd: FormData): Promise<ActionSt
 
 export async function updateCow(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAuthority();
-  return run(async () => {
-    const id = text(fd, "cowId", { required: true });
-    const shed = text(fd, "shed", { max: 40 });
-    await cows.updateCow(id, {
-      health: oneOf(fd, "health", HEALTH_STATUSES),
-      lactation: oneOf(fd, "lactation", LACTATION_STATES),
-      shed: shed || "—",
-      avgMilk: num(fd, "avgMilk", { max: 100 }),
-      lastCalving: date(fd, "lastCalving"),
-      notes: optionalText(fd, "notes"),
+  const id = text(fd, "cowId", { required: true });
+  const result = await run(async () => {
+    const details = readDetails(fd);
+    const origin = readOrigin(fd);
+    const pregnancy = readPregnancy(fd);
+    await cows.editCow(id, (cow) => {
+      const current = currentPregnancy(cow);
+      const pregnancies = [...(cow.pregnancies ?? [])];
+      // A calf waiting to be sold blocks a new pregnancy; the form hides the question then.
+      const locked = current?.stage === "born" || current?.stage === "offered";
+      if (!locked && pregnancy) {
+        if (current?.stage === "pregnant") pregnancies[pregnancies.length - 1] = { ...newPregnancy(pregnancy), id: current.id };
+        else pregnancies.push(newPregnancy(pregnancy));
+      } else if (!locked && pregnancy === null && current?.stage === "pregnant") {
+        pregnancies.pop();
+      }
+      return { ...details, ...origin, pregnancies: pregnancies.length ? pregnancies : undefined };
     });
     return "Cow details updated.";
+  });
+  if (result.ok) redirect(returnTo(fd, id));
+  return result;
+}
+
+/** Calf born: moves the current pregnancy on and updates the cow's last calving. */
+export async function markCalfBorn(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requireAuthority();
+  return run(async () => {
+    const sex = oneOf(fd, "sex", CALF_SEXES);
+    const born = date(fd, "bornOn", { required: true })!;
+    if (born > todayISO()) throw new FormError("The birth date can't be in the future.");
+    const cow = await cows.editCow(text(fd, "cowId", { required: true }), (cow) => {
+      const pregnancies = withCurrent(cow, ["pregnant"], (p) => ({ ...p, stage: "born", calf: { sex, born } }));
+      return { pregnancies, lastCalving: !cow.lastCalving || cow.lastCalving < born ? born : cow.lastCalving };
+    });
+    return `${cow.name}'s calf recorded.`;
+  });
+}
+
+/** The calf has been offered to the seller who sold us the cow. */
+export async function offerCalf(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requireAuthority();
+  return run(async () => {
+    const cow = await cows.editCow(text(fd, "cowId", { required: true }), (cow) => {
+      if (!owesCalfToSeller(cow)) throw new FormError("This cow has no calf deal with a seller.");
+      return { pregnancies: withCurrent(cow, ["born"], (p) => ({ ...p, stage: "offered", offeredOn: todayISO() })) };
+    });
+    return `Calf marked as offered to ${cow.seller}.`;
+  });
+}
+
+/** Sell the calf. The sale is calf sale income in Profit & Loss. */
+export async function sellCalf(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const user = await requireAuthority();
+  return run(async () => {
+    const toSeller = fd.get("buyer") !== "other";
+    const otherName = text(fd, "buyerName", { max: 80 });
+    const amount = num(fd, "calfPrice", { max: 1e8 });
+    if (!amount) throw new FormError("Enter the calf price.");
+    const payment = oneOf(fd, "payment", PAYMENT_STATES);
+    const cow = await cows.editCow(text(fd, "cowId", { required: true }), (cow) => {
+      const buyer = toSeller && owesCalfToSeller(cow) ? cow.seller! : otherName;
+      if (!buyer) throw new FormError("Enter the buyer name.");
+      const sale = { date: todayISO(), buyer, amount, payment, recordedBy: user.id };
+      return { pregnancies: withCurrent(cow, ["born", "offered"], (p) => ({ ...p, stage: "sold", sale })) };
+    });
+    return `${cow.name}'s calf sold.`;
   });
 }
 
@@ -103,6 +166,76 @@ export async function addVaccination(_prev: ActionState, fd: FormData): Promise<
     });
     return "Vaccination logged.";
   });
+}
+
+/** The "Cow details" fields shared by the add and edit forms. */
+function readDetails(fd: FormData) {
+  return {
+    name: text(fd, "name", { required: true, max: 60 }),
+    breed: text(fd, "breed", { max: 60 }) || "Unknown",
+    birthDate: date(fd, "birthDate"),
+    shed: text(fd, "shed", { max: 40 }) || "—",
+    health: oneOf(fd, "health", HEALTH_STATUSES),
+    lactation: oneOf(fd, "lactation", LACTATION_STATES),
+    avgMilk: num(fd, "avgMilk", { max: 100 }),
+    lastCalving: date(fd, "lastCalving"),
+    notes: optionalText(fd, "notes"),
+  };
+}
+
+/** "Where did she come from?" A farm-born cow clears every seller field. */
+function readOrigin(fd: FormData): Pick<Cow, "source" | "seller" | "sellerPhone" | "boughtOn" | "boughtPrice" | "sellBack" | "agreedCalfPrice"> {
+  const source = oneOf(fd, "source", COW_SOURCES);
+  if (source === "farm") {
+    return { source, seller: undefined, sellerPhone: undefined, boughtOn: undefined, boughtPrice: undefined, sellBack: undefined, agreedCalfPrice: undefined };
+  }
+  const seller = text(fd, "seller", { max: 80 });
+  if (!seller) throw new FormError("Enter who you bought her from.");
+  const boughtOn = date(fd, "boughtOn");
+  if (boughtOn && boughtOn > todayISO()) throw new FormError("The bought-on date can't be in the future.");
+  const sellBack = fd.get("sellBack") !== "no";
+  return {
+    source,
+    seller,
+    sellerPhone: optionalText(fd, "sellerPhone", 20),
+    boughtOn,
+    boughtPrice: num(fd, "pricePaid", { max: 1e8 }),
+    sellBack,
+    agreedCalfPrice: sellBack ? num(fd, "agreedCalfPrice", { max: 1e8 }) || undefined : undefined,
+  };
+}
+
+/**
+ * The pregnancy question: the dates if she's pregnant, null if "No", and
+ * undefined when the form didn't ask (a calf is still waiting to be sold).
+ */
+function readPregnancy(fd: FormData): Pick<Pregnancy, "inseminated" | "due"> | null | undefined {
+  const answer = fd.get("pregnant");
+  if (answer === null) return undefined;
+  if (answer !== "yes") return null;
+  const inseminated = date(fd, "inseminationDate");
+  const due = date(fd, "expectedCalving");
+  if (!due) throw new FormError("Enter the expected calving date.");
+  if (inseminated && inseminated > todayISO()) throw new FormError("The insemination date can't be in the future.");
+  if (inseminated && due <= inseminated) throw new FormError("Expected calving must be after the insemination date.");
+  return { inseminated, due };
+}
+
+function newPregnancy(p: Pick<Pregnancy, "inseminated" | "due">): Pregnancy {
+  return { id: randomUUID(), stage: "pregnant", due: p.due, ...withOptional("inseminated", p.inseminated) };
+}
+
+/** The cow's pregnancies with the current one changed, if it is at one of `stages`. */
+function withCurrent(cow: Cow, stages: Pregnancy["stage"][], change: (p: Pregnancy) => Pregnancy): Pregnancy[] {
+  const current = currentPregnancy(cow);
+  if (!current || !stages.includes(current.stage)) throw new FormError("This calf has moved on already. Refresh the page.");
+  return [...cow.pregnancies!.slice(0, -1), change(current)];
+}
+
+/** Where to go after saving the edit form: back to the cow, keeping the herd filters. */
+function returnTo(fd: FormData, cowId: string): string {
+  const back = String(fd.get("returnTo") ?? "");
+  return back.startsWith("/cows") && !back.startsWith("//") ? back : `/cows?cow=${cowId}`;
 }
 
 function withOptional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {

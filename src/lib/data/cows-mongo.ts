@@ -3,7 +3,7 @@ import { MongoServerError } from "mongodb";
 import { collection, NO_MONGO_ID } from "@/lib/collections";
 import { FormError } from "@/lib/form";
 import type { Cow, HealthRecord, Vaccination } from "@/lib/types";
-import type { CowChanges, CowStore } from "./cows";
+import type { CowStore } from "./cows";
 
 /** Cow data on MongoDB: the `cows`, `health` and `vaccinations` collections. */
 
@@ -58,9 +58,22 @@ export const mongoCowStore: CowStore = {
     }
   },
 
-  async updateCow(id: string, changes: CowChanges) {
+  async updateCow(id, changes) {
     const res = await (await collection("cows")).updateOne({ id }, toUpdate(changes));
     if (res.matchedCount === 0) throw new FormError("That cow no longer exists.");
+  },
+
+  async editCow(id, change) {
+    const cows = await collection("cows");
+    const current = await cows.findOne({ id }, NO_MONGO_ID);
+    if (!current) throw new FormError("That cow no longer exists.");
+    // One owner edits the herd, so the last write wins; no transaction needed.
+    const cow = await cows.findOneAndUpdate({ id }, toUpdate(change(current)), {
+      returnDocument: "after",
+      projection: { _id: 0 },
+    });
+    if (!cow) throw new FormError("That cow no longer exists.");
+    return cow;
   },
 
   async setPrice(id, price) {

@@ -1,6 +1,6 @@
 import "server-only";
 import { addDays, daysBetween } from "./dates";
-import type { Cow, FarmData, MilkRecord, SupplyRecord, Vaccination } from "./types";
+import type { CalfStage, Cow, FarmData, MilkRecord, Pregnancy, SupplyRecord, Vaccination } from "./types";
 
 export type DisplayStatus = "Healthy" | "Sick" | "Under treatment" | "Vaccine due" | "Dry" | "Heifer";
 
@@ -26,6 +26,27 @@ export function cowStatus(cow: Cow, vaccinations: Vaccination[], today: string):
   if (due && daysBetween(today, due.nextDue!) <= VACCINE_DUE_WINDOW_DAYS) return "Vaccine due";
   if (cow.lactation !== "Milking") return cow.lactation;
   return "Healthy";
+}
+
+/** The pregnancy the panel shows: the latest one, whatever its stage. */
+export function currentPregnancy(cow: Cow): Pregnancy | undefined {
+  return cow.pregnancies?.at(-1);
+}
+
+/** Pregnancy stages worth flagging in the herd list (an open calf to deal with). */
+export const OPEN_CALF_STAGES: readonly CalfStage[] = ["pregnant", "born", "offered"];
+
+export const CALF_STAGE_LABEL: Record<CalfStage | "none", string> = {
+  none: "Not pregnant",
+  pregnant: "Pregnant",
+  born: "Calf to sell",
+  offered: "Calf offered",
+  sold: "Calf sold",
+};
+
+/** Whether this cow's calf should go back to the seller who sold us the cow. */
+export function owesCalfToSeller(cow: Cow): boolean {
+  return cow.source === "bought" && cow.sellBack !== false && !!cow.seller;
 }
 
 export function dueLabel(nextDue: string, today: string): string {

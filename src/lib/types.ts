@@ -38,7 +38,57 @@ export interface Cow {
   /** Current asking / book value in rupees. Unset until the owner enters one. */
   price?: number;
   notes?: string;
+  /** Where she came from. Unset for cows added before this was asked. */
+  source?: CowSource;
+  /** Who sold her to us (bought cows only). */
+  seller?: string;
+  sellerPhone?: string;
+  boughtOn?: string;
+  boughtPrice?: number;
+  /** Bought cows only: the seller gets first claim on her calves. */
+  sellBack?: boolean;
+  /** Price agreed with the seller for a calf, if any. */
+  agreedCalfPrice?: number;
+  /** Every pregnancy, oldest first. The last one is the current one. */
+  pregnancies?: Pregnancy[];
   createdAt: string;
+}
+
+export const COW_SOURCES = ["bought", "farm"] as const;
+export type CowSource = (typeof COW_SOURCES)[number];
+
+/** Average cow gestation: insemination to calving is about 9 months 10 days. */
+export const GESTATION_DAYS = 283;
+
+/** A pregnancy moves pregnant → born → (offered to the seller) → sold. */
+export const CALF_STAGES = ["pregnant", "born", "offered", "sold"] as const;
+export type CalfStage = (typeof CALF_STAGES)[number];
+
+export const CALF_SEXES = ["Female", "Male"] as const;
+export type CalfSex = (typeof CALF_SEXES)[number];
+
+export const PAYMENT_STATES = ["Received", "Pending"] as const;
+export type PaymentState = (typeof PAYMENT_STATES)[number];
+
+export interface Pregnancy {
+  id: string;
+  stage: CalfStage;
+  /** Insemination date. */
+  inseminated?: string;
+  /** Expected calving date. */
+  due: string;
+  calf?: { sex: CalfSex; born: string };
+  offeredOn?: string;
+  /** Calf sale income, counted in Profit & Loss. */
+  sale?: CalfSale;
+}
+
+export interface CalfSale {
+  date: string;
+  buyer: string;
+  amount: number;
+  payment: PaymentState;
+  recordedBy: string;
 }
 
 export interface HealthRecord {
@@ -123,14 +173,71 @@ export const EXPENSE_CATEGORIES = [
 ] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
 
+/**
+ * Which part of the farm an expense is for, so Profit & Loss can show each
+ * section's profit. "farm" costs (electricity, shared wages) are split across
+ * milk, cows and goats by headcount.
+ */
+export const EXPENSE_SECTIONS = ["milk", "cows", "goats", "farm"] as const;
+export type ExpenseSection = (typeof EXPENSE_SECTIONS)[number];
+export const EXPENSE_SECTION_LABEL: Record<ExpenseSection, string> = { milk: "Milk", cows: "Cows", goats: "Goats", farm: "Whole farm" };
+
 export interface Expense {
   id: string;
   date: string;
   category: ExpenseCategory;
+  /** Unset on expenses added before sections existed: counts as "farm". */
+  section?: ExpenseSection;
   description: string;
   amount: number;
   bill?: { file: string; name: string; type: string };
   addedBy: string;
+  /** When it was entered (ISO time). Unset on older expenses. */
+  addedAt?: string;
+  /** Set on the "Staff wages" expense a salary payment creates; the two are deleted together. */
+  salaryPaymentId?: string;
+}
+
+/** Someone on the payroll. They don't need a login; `userId` links one if they have it. */
+export interface StaffMember {
+  id: string;
+  name: string;
+  /** What they do, e.g. "Milking & milk supply". */
+  job?: string;
+  /** Monthly salary in rupees. */
+  salary: number;
+  /** False once they have left: hidden from months with no payments to them. Months before they were added don't list them either. */
+  active: boolean;
+  userId?: string;
+  createdAt: string;
+}
+
+export const PAYMENT_TYPES = ["Advance", "Salary", "Bonus"] as const;
+export type PaymentType = (typeof PAYMENT_TYPES)[number];
+
+export const PAYMENT_MODES = ["Cash", "UPI", "Bank transfer"] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+
+/** Money paid to a staff member. Counts toward the month of its date. */
+export interface SalaryPayment {
+  id: string;
+  staffId: string;
+  date: string;
+  type: PaymentType;
+  mode: PaymentMode;
+  amount: number;
+  note?: string;
+  /** The linked "Staff wages" expense. */
+  expenseId: string;
+  recordedBy: string;
+  createdAt: string;
+}
+
+/** Days present the owner entered for one person in one month ("YYYY-MM"). */
+export interface StaffDays {
+  staffId: string;
+  month: string;
+  days: number;
 }
 
 /** A task that appears on the staff checklist every day. */
@@ -184,6 +291,9 @@ export interface FarmData {
   routines: Routine[];
   taskDone: TaskDone[];
   activity: ActivityLog[];
+  staff: StaffMember[];
+  salaryPayments: SalaryPayment[];
+  staffDays: StaffDays[];
 }
 
 export interface ActionState {

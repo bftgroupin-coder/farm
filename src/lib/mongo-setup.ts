@@ -39,6 +39,9 @@ export async function importFarmData(db: Db, data: FarmData) {
     routines: data.routines,
     taskDone: data.taskDone,
     activity: data.activity,
+    staff: data.staff ?? [],
+    salaryPayments: data.salaryPayments ?? [],
+    staffDays: data.staffDays ?? [],
   };
   await db.collection<Collections["settings"]>("settings").insertOne({ _id: "farm", farmName: data.farmName });
   for (const [name, docs] of Object.entries(lists)) {

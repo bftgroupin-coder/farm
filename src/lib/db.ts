@@ -25,6 +25,9 @@ async function load(): Promise<FarmData> {
     // Farms created before goats were added have no goats list yet.
     data.goats ??= [];
     data.goatBatches ??= [];
+    data.staff ??= [];
+    data.salaryPayments ??= [];
+    data.staffDays ??= [];
     return data;
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;

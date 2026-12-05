@@ -46,6 +46,7 @@ const PILL_TONES = {
   info: "bg-info-bg text-info-fg",
   bad: "bg-bad-bg text-bad-fg",
   neutral: "bg-neutral-bg text-neutral-fg",
+  violet: "bg-violet-bg text-violet-fg",
 } as const;
 
 export type PillTone = keyof typeof PILL_TONES;

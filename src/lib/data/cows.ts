@@ -13,8 +13,7 @@ import { mongoCowStore } from "./cows-mongo";
  */
 
 /** Fields the owner can change after a cow is added. Undefined clears the field. */
-export type CowChanges = Pick<Cow, "health" | "lactation" | "shed"> &
-  Partial<Pick<Cow, "avgMilk" | "lastCalving" | "notes">>;
+export type CowChanges = Partial<Omit<Cow, "id" | "tag" | "createdAt">>;
 
 export interface CowStore {
   listCows(): Promise<Cow[]>;
@@ -23,6 +22,11 @@ export interface CowStore {
   listHealthRecords(cowId: string): Promise<HealthRecord[]>;
   createCow(cow: Cow): Promise<void>;
   updateCow(id: string, changes: CowChanges): Promise<void>;
+  /**
+   * Change a cow based on how she is now: `change` gets a copy of the stored
+   * cow and returns the changes (or throws a FormError). Returns the updated cow.
+   */
+  editCow(id: string, change: (cow: Cow) => CowChanges): Promise<Cow>;
   /** Set or (with undefined) clear a cow's price. Returns the updated cow. */
   setPrice(id: string, price: number | undefined): Promise<Cow>;
   removeCow(id: string): Promise<void>;
@@ -45,6 +49,7 @@ export const listVaccinations = () => store().listVaccinations();
 export const listHealthRecords = (cowId: string) => store().listHealthRecords(cowId);
 export const createCow = (cow: Cow) => store().createCow(cow);
 export const updateCow = (id: string, changes: CowChanges) => store().updateCow(id, changes);
+export const editCow = (id: string, change: (cow: Cow) => CowChanges) => store().editCow(id, change);
 export const setPrice = (id: string, price: number | undefined) => store().setPrice(id, price);
 /** Delete a cow with its health records and vaccinations. */
 export const removeCow = (id: string) => store().removeCow(id);

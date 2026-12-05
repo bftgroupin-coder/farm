@@ -2,7 +2,9 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { addDays, todayISO } from "./dates";
 import { hashPassword } from "./password";
-import type { Cow, FarmData, Routine } from "./types";
+import { lastDayOf } from "./payroll";
+import { monthsEnding } from "./profit";
+import { GESTATION_DAYS, type Cow, type FarmData, type PaymentMode, type PaymentType, type Pregnancy, type Routine } from "./types";
 
 const ROUTINES: Omit<Routine, "id">[] = [
   { title: "Morning milking", note: "All sheds · 06:00" },
@@ -42,6 +44,9 @@ export async function buildSeed(demo: boolean): Promise<FarmData> {
     routines: ROUTINES.map((r) => ({ id: randomUUID(), ...r })),
     taskDone: [],
     activity: [],
+    staff: [],
+    salaryPayments: [],
+    staffDays: [],
   };
 
   if (!demo) return data;
@@ -60,6 +65,34 @@ export async function buildSeed(demo: boolean): Promise<FarmData> {
   const byTag = (t: string) => data.cows.find((c) => c.tag === t)!.id;
   const prices: Record<string, number> = { "C-003": 72000, "C-008": 65000, "C-014": 48000, "C-022": 85000, "C-027": 70000, "C-031": 55000 };
   for (const c of data.cows) if (prices[c.tag]) c.price = prices[c.tag];
+
+  // Where each cow came from, and one cow at every calf stage.
+  const origin = (tag: string, o: Partial<Cow>) => Object.assign(data.cows.find((c) => c.tag === tag)!, o);
+  const bought = (seller: string, daysAgo: number, paid: number, agreedCalfPrice?: number): Partial<Cow> => ({
+    source: "bought", seller, boughtOn: addDays(today, -daysAgo), boughtPrice: paid, sellBack: true, ...(agreedCalfPrice ? { agreedCalfPrice } : {}),
+  });
+  const pregnancy = (due: number, rest: Partial<Pregnancy> = {}): Pregnancy[] => [
+    { id: randomUUID(), stage: "pregnant", inseminated: addDays(today, due - GESTATION_DAYS), due: addDays(today, due), ...rest },
+  ];
+  origin("C-003", { ...bought("Suresh M.", 840, 62000, 15000), pregnancies: pregnancy(67) });
+  origin("C-008", { ...bought("Venkatesh R.", 640, 58000), pregnancies: pregnancy(56) });
+  origin("C-014", { ...bought("Ramesh K.", 660, 45000, 12000), pregnancies: pregnancy(-129, { stage: "born", calf: { sex: "Female", born: addDays(today, -130) } }) });
+  origin("C-019", { ...bought("Ramesh K.", 700, 50000, 13000), pregnancies: pregnancy(17) });
+  origin("C-022", {
+    ...bought("Suresh M.", 550, 70000, 10000),
+    pregnancies: pregnancy(-99, { stage: "offered", calf: { sex: "Male", born: addDays(today, -100) }, offeredOn: addDays(today, -7) }),
+  });
+  origin("C-027", bought("Venkatesh R.", 515, 60000));
+  origin("C-031", {
+    ...bought("Anil D.", 400, 52000, 14000),
+    pregnancies: pregnancy(-189, {
+      stage: "sold",
+      calf: { sex: "Female", born: addDays(today, -190) },
+      offeredOn: addDays(today, -175),
+      sale: { date: addDays(today, -160), buyer: "Anil D.", amount: 14000, payment: "Received", recordedBy: ownerId },
+    }),
+  });
+  origin("C-036", { source: "farm" });
 
   for (const c of data.cows) {
     data.vaccinations.push(
@@ -98,14 +131,67 @@ export async function buildSeed(demo: boolean): Promise<FarmData> {
     data.supply.push({ id: randomUUID(), date, buyer: "Dairy collection centre", litres: am! + pm! - 22, rate: 44, recordedBy: staffId });
   });
 
-  const exp = (daysAgo: number, category: FarmData["expenses"][number]["category"], description: string, amount: number) =>
-    data.expenses.push({ id: randomUUID(), date: addDays(today, -daysAgo), category, description, amount, addedBy: ownerId });
-  exp(0, "Feed & fodder", "Cattle feed — 20 bags", 8600);
-  exp(0, "Veterinary & medicine", "Antibiotics for C-014", 1850);
-  exp(1, "Feed & fodder", "Green fodder — 1 tonne", 4500);
-  exp(2, "Electricity & water", "Electricity bill", 7300);
-  exp(4, "Feed & fodder", "Mineral mixture", 3200);
-  exp(5, "Repairs & maintenance", "Milking machine service", 2000);
+  // Five earlier months of milk supply, so Profit & Loss has a trend to show.
+  for (let daysAgo = 7; daysAgo <= 155; daysAgo++) {
+    const date = addDays(today, -daysAgo);
+    const am = 200 + ((daysAgo * 7) % 19);
+    const pm = 158 + ((daysAgo * 5) % 15);
+    data.milk.push(
+      { id: randomUUID(), date, session: "Morning", litres: am, fat: 4.1, recordedBy: staffId },
+      { id: randomUUID(), date, session: "Evening", litres: pm, fat: 4.3, recordedBy: staffId },
+    );
+    data.supply.push({ id: randomUUID(), date, buyer: "Dairy collection centre", litres: am + pm - 22, rate: daysAgo > 90 ? 42 : 44, recordedBy: staffId });
+  }
+
+  type Category = FarmData["expenses"][number]["category"];
+  type Section = NonNullable<FarmData["expenses"][number]["section"]>;
+  const exp = (daysAgo: number, category: Category, section: Section, description: string, amount: number) =>
+    data.expenses.push({ id: randomUUID(), date: addDays(today, -daysAgo), category, section, description, amount, addedBy: ownerId });
+  exp(0, "Feed & fodder", "milk", "Cattle feed — 20 bags", 8600);
+  exp(0, "Veterinary & medicine", "milk", "Antibiotics for C-014", 1850);
+  exp(1, "Feed & fodder", "milk", "Green fodder — 1 tonne", 4500);
+  exp(2, "Electricity & water", "farm", "Electricity bill", 7300);
+  exp(4, "Feed & fodder", "goats", "Goat feed — 4 bags", 3200);
+  exp(5, "Repairs & maintenance", "milk", "Milking machine service", 2000);
+  // The same monthly running costs in the five months before.
+  for (let m = 1; m <= 5; m++) {
+    const d = m * 30;
+    exp(d + 1, "Feed & fodder", "milk", "Cattle feed — monthly", 96000 + m * 900);
+    exp(d + 2, "Feed & fodder", "cows", "Feed for dry cows & heifer", 14000);
+    exp(d + 3, "Feed & fodder", "goats", "Goat feed — monthly", 9500);
+    exp(d + 5, "Electricity & water", "farm", "Electricity bill", 7000 + m * 100);
+    exp(d + 6, "Veterinary & medicine", "cows", "Vet visit", 2500);
+  }
+
+  // The payroll: five months paid in full, and this month an advance and one salary so far.
+  const member = (name: string, job: string, salary: number, userId?: string) => {
+    // On the payroll for a year, so the earlier months show their pay.
+    const m = { id: randomUUID(), name, job, salary, active: true, ...(userId ? { userId } : {}), createdAt: `${addDays(today, -365)}T00:00:00.000Z` };
+    data.staff.push(m);
+    return m;
+  };
+  const suresh = member("Suresh M.", "Milking & milk supply", 18000, staffId);
+  const ravi = member("Ravi K.", "Feeding & cleaning", 16000);
+  const anita = member("Anita P.", "Animal care & medicine", 20000);
+  const pay = (m: { id: string; name: string }, date: string, type: PaymentType, mode: PaymentMode, amount: number, note?: string) => {
+    const id = randomUUID();
+    const expenseId = randomUUID();
+    data.salaryPayments.push({ id, staffId: m.id, date, type, mode, amount, ...(note ? { note } : {}), expenseId, recordedBy: ownerId, createdAt: now });
+    data.expenses.push({ id: expenseId, date, category: "Staff wages", section: "farm", description: `${type} — ${m.name}`, amount, addedBy: ownerId, addedAt: now, salaryPaymentId: id });
+  };
+  const thisMonth = today.slice(0, 7);
+  /** Last day of the month `back` months ago. */
+  const monthEnd = (back: number) => lastDayOf(monthsEnding(thisMonth, back + 1)[0]!);
+  for (let back = 1; back <= 5; back++) {
+    const end = monthEnd(back);
+    pay(suresh, addDays(end, -15), "Advance", "Cash", 3000);
+    pay(suresh, end, "Salary", "UPI", 15000);
+    pay(ravi, end, "Salary", "Cash", 16000);
+    pay(anita, end, "Salary", "Bank transfer", 20000);
+  }
+  pay(anita, addDays(monthEnd(2), -3), "Bonus", "Cash", 2000, "Festival");
+  pay(suresh, `${thisMonth}-01`, "Advance", "Cash", 5000, "Family function");
+  pay(ravi, `${thisMonth}-01`, "Salary", "Cash", 16000);
 
   data.activity.push(
     { id: randomUUID(), date: today, time: "06:30", userId: staffId, type: "Milk supply", quantity: "190 L", notes: "Morning collection", seen: false },

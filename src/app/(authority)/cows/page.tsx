@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { Suspense } from "react";
+import { CalfSection, CalfStagePill } from "@/components/calf-section";
 import { CowFilters } from "@/components/cow-filters";
-import { AddCowForm, DeleteCow, EditCowForm, HealthRecordForm, PriceForm, VaccinationForm } from "@/components/cow-forms";
+import { CowForm } from "@/components/cow-form";
+import { DeleteCow, HealthRecordForm, PriceForm, VaccinationForm } from "@/components/cow-forms";
 import { Card, Empty, PageSkeleton, StatusPill } from "@/components/ui";
 import { requireAuthority } from "@/lib/auth";
 import { listCows, listHealthRecords, listVaccinations } from "@/lib/data/cows";
 import { ageFrom, daysBetween, formatDate, todayISO } from "@/lib/dates";
-import { cowStatus, dueLabel, VACCINE_DUE_WINDOW_DAYS, type DisplayStatus } from "@/lib/farm";
+import { cowStatus, currentPregnancy, dueLabel, OPEN_CALF_STAGES, VACCINE_DUE_WINDOW_DAYS, type DisplayStatus } from "@/lib/farm";
 import { litres, rupees } from "@/lib/format";
 import type { Cow, HealthRecord, Vaccination } from "@/lib/types";
 
@@ -15,7 +18,7 @@ export const metadata: Metadata = { title: "Cows" };
 
 const STATUS_FILTERS = ["Healthy", "Under treatment", "Sick", "Vaccine due", "Dry", "Heifer"] as const satisfies readonly DisplayStatus[];
 
-/** What the page is showing beside the herd: a form to add a cow, or a form for the selected cow. */
+/** What the side panel shows instead of (or inside) the selected cow: add a cow, edit her, or a record form. */
 type Panel = "cow" | "edit" | "health" | "vaccine";
 const PANELS: readonly string[] = ["cow", "edit", "health", "vaccine"] satisfies Panel[];
 
@@ -36,6 +39,8 @@ interface Row {
 
 async function Herd({ searchParams }: { searchParams: PageProps<"/cows">["searchParams"] }) {
   await requireAuthority();
+  // "Today" (ages, vaccines due) is per request: keep it out of prefetch renders.
+  await connection();
   const [cows, vaccinations, params] = await Promise.all([listCows(), listVaccinations(), searchParams]);
   const today = todayISO();
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -44,6 +49,7 @@ async function Herd({ searchParams }: { searchParams: PageProps<"/cows">["search
   const status = (STATUS_FILTERS as readonly string[]).includes(one(params.status)) ? one(params.status) : "";
   const shed = one(params.shed);
   const panelParam = one(params.add);
+  const startPregnant = one(params.preg) === "yes";
   const panel = (cows.length === 0 ? "cow" : PANELS.includes(panelParam) ? panelParam : null) as Panel | null;
 
   const rows: Row[] = cows.map((cow) => ({ cow, status: cowStatus(cow, vaccinations, today) }));
@@ -87,16 +93,21 @@ async function Herd({ searchParams }: { searchParams: PageProps<"/cows">["search
         )}
       </header>
 
-      {panel === "cow" ? <AddCowForm sheds={sheds} today={today} closeHref={cows.length ? href() : undefined} /> : null}
+      {cows.length ? null : (
+        <Card as="aside" aria-label="Add cow" className="w-full max-w-[560px] p-6">
+          <p className="mb-5 text-sm text-muted">No cows yet. Add the first one to start the herd.</p>
+          <CowForm sheds={sheds} today={today} />
+        </Card>
+      )}
 
       {cows.length ? (
         <>
           <CowFilters q={q} status={status} shed={shed} statuses={STATUS_FILTERS} sheds={sheds} cow={picked?.cow.id} />
 
-          <div className="flex flex-wrap items-start gap-5">
-            <section aria-label="Herd list" className="card min-w-0 flex-[3_1_520px] overflow-x-auto">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
+            <section aria-label="Herd list" className="card relative min-w-0 overflow-x-auto">
               {shown.length ? (
-                <table className="w-full min-w-[740px] border-collapse text-sm">
+                <table className="w-full border-collapse whitespace-nowrap text-sm [&_td]:px-3 [&_th]:px-3 [&_tr>*:first-child]:pl-5 [&_tr>*:last-child]:pr-5">
                   <thead>
                     <tr className="bg-subtle">
                       <th scope="col" className="th">Tag</th>
@@ -121,13 +132,16 @@ async function Herd({ searchParams }: { searchParams: PageProps<"/cows">["search
                           <td className="td text-muted">{cow.breed}</td>
                           <td className="td text-muted">{ageFrom(cow.birthDate, today)}</td>
                           <td className="td">
-                            <StatusPill status={status} />
+                            <span className="flex flex-col items-start gap-1">
+                              <StatusPill status={status} />
+                              <OpenCalfPill cow={cow} />
+                            </span>
                           </td>
                           <td className="td tabular-nums">{milkText(cow)}</td>
                           <td className={`td whitespace-nowrap text-right tabular-nums ${cow.price != null ? "font-semibold" : "italic text-muted"}`}>
                             {cow.price != null ? rupees(cow.price) : "Not set"}
                           </td>
-                          <td className="px-4 py-2 text-right">
+                          <td className="py-2 text-right">
                             <Link href={href({ cow: cow.id })} scroll={false} aria-label={`View ${cow.name}`} className="btn-secondary btn-sm">
                               View
                             </Link>
@@ -144,16 +158,23 @@ async function Herd({ searchParams }: { searchParams: PageProps<"/cows">["search
               )}
             </section>
 
-            {picked ? (
+            {panel === "cow" ? (
+              <Card as="aside" aria-label="Add cow" className="p-6">
+                <CowForm sheds={sheds} today={today} closeHref={href()} />
+              </Card>
+            ) : picked && panel === "edit" ? (
+              <Card as="aside" aria-label={`Edit ${picked.cow.name}`} className="p-6">
+                <CowForm key={picked.cow.id} cow={picked.cow} sheds={sheds} today={today} closeHref={href()} startPregnant={startPregnant} />
+              </Card>
+            ) : picked ? (
               <CowPanel
                 key={picked.cow.id}
                 row={picked}
                 vaccinations={vaccinations.filter((v) => v.cowId === picked.cow.id)}
                 allVaccines={[...new Set(vaccinations.map((v) => v.vaccine))]}
                 health={health}
-                sheds={sheds}
                 today={today}
-                panel={panel === "cow" ? null : panel}
+                panel={panel === "health" || panel === "vaccine" ? panel : null}
                 href={href}
               />
             ) : null}
@@ -169,7 +190,6 @@ function CowPanel({
   vaccinations,
   allVaccines,
   health,
-  sheds,
   today,
   panel,
   href,
@@ -178,9 +198,8 @@ function CowPanel({
   vaccinations: Vaccination[];
   allVaccines: string[];
   health: HealthRecord[];
-  sheds: string[];
   today: string;
-  panel: Exclude<Panel, "cow"> | null;
+  panel: "health" | "vaccine" | null;
   href: (extra?: Record<string, string | undefined>) => string;
 }) {
   const close = href({ add: undefined });
@@ -199,7 +218,7 @@ function CowPanel({
   });
 
   return (
-    <Card as="aside" aria-label="Selected cow" className="flex min-w-0 flex-[2_1_340px] flex-col gap-5 p-6">
+    <Card as="aside" aria-label="Selected cow" className="flex min-w-0 flex-col gap-5 p-6">
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-[13px] text-muted">
@@ -207,7 +226,12 @@ function CowPanel({
           </span>
           <h2 className="text-[26px] font-semibold">{cow.name}</h2>
         </div>
-        <StatusPill status={status} />
+        <div className="flex items-center gap-2">
+          <StatusPill status={status} />
+          <Link href={href({ add: "edit" })} scroll={false} aria-label={`Edit ${cow.name}`} className="btn-secondary btn-sm">
+            Edit
+          </Link>
+        </div>
       </div>
 
       <dl className="grid grid-cols-2 gap-3">
@@ -215,10 +239,14 @@ function CowPanel({
         <Tile label="Avg milk / day" value={milkText(cow)} />
         <Tile label="Last calving" value={cow.lastCalving ? formatDate(cow.lastCalving, { month: "short", year: "numeric" }) : "—"} />
         <Tile label="Shed" value={cow.shed} />
+        <Tile label="Bought from" value={cow.source === "farm" ? "Born on farm" : (cow.seller ?? "—")} />
+        <Tile label="Bought on" value={cow.boughtOn ? formatDate(cow.boughtOn, { day: "2-digit", month: "short", year: "numeric" }) : "—"} />
       </dl>
       {cow.notes ? <p className="text-sm text-muted">{cow.notes}</p> : null}
 
       <PriceForm cow={cow} />
+
+      <CalfSection cow={cow} today={today} recordHref={href({ add: "edit", preg: "yes" })} />
 
       <section className="flex flex-col gap-2.5" aria-labelledby="cow-vaccines">
         <h3 id="cow-vaccines" className="text-[15px] font-semibold">
@@ -229,7 +257,7 @@ function CowPanel({
             {vaccines.map((v) => (
               <li key={v.id} className="flex justify-between gap-3 border-b border-line-soft py-2.5 text-sm">
                 <span>{v.name}</span>
-                <span className={v.soon ? "font-semibold text-info-fg" : "text-muted"}>{v.when}</span>
+                <span className={`shrink-0 whitespace-nowrap ${v.soon ? "font-semibold text-info-fg" : "text-muted"}`}>{v.when}</span>
               </li>
             ))}
           </ul>
@@ -260,28 +288,27 @@ function CowPanel({
       </section>
 
       <div className="flex flex-wrap gap-2.5">
-        <Link href={href({ add: "health" })} scroll={false} className="btn-primary flex-[1_1_140px]">
+        <Link href={href({ add: "health" })} scroll={false} className="btn-primary flex-[1_1_150px] whitespace-nowrap">
           Add health record
         </Link>
-        <Link href={href({ add: "vaccine" })} scroll={false} className="btn-secondary flex-[1_1_140px]">
+        <Link href={href({ add: "vaccine" })} scroll={false} className="btn-secondary flex-[1_1_150px] whitespace-nowrap">
           Log vaccination
         </Link>
       </div>
 
       {panel === "health" ? <HealthRecordForm cow={cow} today={today} closeHref={close} /> : null}
       {panel === "vaccine" ? <VaccinationForm cow={cow} today={today} vaccines={allVaccines} closeHref={close} /> : null}
-      {panel === "edit" ? <EditCowForm cow={cow} sheds={sheds} today={today} closeHref={close} /> : null}
-
-      <div className="flex flex-wrap items-start justify-between gap-3 border-t border-line-soft pt-4">
-        {panel === "edit" ? null : (
-          <Link href={href({ add: "edit" })} scroll={false} className="text-sm">
-            Edit details
-          </Link>
-        )}
+      <div className="border-t border-line-soft pt-4">
         <DeleteCow cow={cow} />
       </div>
     </Card>
   );
+}
+
+/** A pill under the status for a calf still to deal with (pregnant, born, offered). */
+function OpenCalfPill({ cow }: { cow: Cow }) {
+  const stage = currentPregnancy(cow)?.stage;
+  return stage && OPEN_CALF_STAGES.includes(stage) ? <CalfStagePill stage={stage} /> : null;
 }
 
 function Tile({ label, value }: { label: string; value: string }) {
