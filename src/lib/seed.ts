@@ -37,6 +37,7 @@ export async function buildSeed(demo: boolean): Promise<FarmData> {
     health: [],
     vaccinations: [],
     goatBatches: [],
+    goatVaccinations: [],
     goats: [],
     milk: [],
     supply: [],

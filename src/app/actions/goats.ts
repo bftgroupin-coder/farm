@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAuthority } from "@/lib/auth";
+import { removeBatchVaccinations } from "@/lib/data/goat-vaccinations";
 import * as goatData from "@/lib/data/goats";
 import { todayISO } from "@/lib/dates";
 import { date, FormError, optionalText, text } from "@/lib/form";
@@ -143,7 +144,10 @@ export async function removeGoat(fd: FormData) {
 export async function removeGoatBatch(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAuthority();
   const result = await run(async () => {
-    await goatData.removeBatch(text(fd, "batchId", { required: true }));
+    const batchId = text(fd, "batchId", { required: true });
+    await goatData.removeBatch(batchId);
+    // Its vaccinations (and their cost expenses) go with it.
+    await removeBatchVaccinations(batchId);
     return "Batch deleted.";
   });
   if (result.ok) redirect("/goats");

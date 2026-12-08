@@ -6,6 +6,7 @@ import type {
   Cow,
   Expense,
   Goat,
+  GoatVaccination,
   GoatBatch,
   HealthRecord,
   MilkRecord,
@@ -44,6 +45,7 @@ export interface Collections {
   vaccinations: Vaccination;
   goatBatches: GoatBatch;
   goats: Goat;
+  goatVaccinations: GoatVaccination;
   milk: MilkRecord;
   supply: SupplyRecord;
   expenses: Expense;
@@ -79,6 +81,7 @@ export const INDEXES: { [K in CollectionName]: IndexDescription[] } = {
     { key: { tag: 1 }, name: "tag_unique", unique: true },
     { key: { batchId: 1, tag: 1 }, name: "batch_tag" },
   ],
+  goatVaccinations: [byId, { key: { batchId: 1 }, name: "batch" }, { key: { due: 1 }, name: "due" }],
   milk: [byId, { key: { date: -1, session: 1 }, name: "date_session" }],
   supply: [byId, { key: { date: -1 }, name: "date" }],
   expenses: [byId, { key: { date: -1 }, name: "date" }, { key: { category: 1, date: -1 }, name: "category_date" }],

@@ -25,6 +25,7 @@ async function load(): Promise<FarmData> {
     // Farms created before goats were added have no goats list yet.
     data.goats ??= [];
     data.goatBatches ??= [];
+    data.goatVaccinations ??= [];
     data.staff ??= [];
     data.salaryPayments ??= [];
     data.staffDays ??= [];

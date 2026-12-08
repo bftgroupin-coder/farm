@@ -1,0 +1,32 @@
+import { addDays } from "./dates";
+import type { Goat, GoatVaccination } from "./types";
+
+/** Shared by the Goat vaccination page and its server actions. */
+
+export const VACCINE_STATUSES = ["overdue", "due", "upcoming", "done"] as const;
+export type VaccineStatus = (typeof VACCINE_STATUSES)[number];
+export const VACCINE_STATUS_LABEL: Record<VaccineStatus, string> = {
+  overdue: "Overdue",
+  due: "Due this week",
+  upcoming: "Upcoming",
+  done: "Done",
+};
+
+/** A planned dose is "due this week" up to this many days ahead. */
+export const DUE_WINDOW_DAYS = 7;
+
+export function vaccineStatus(v: GoatVaccination, today: string): VaccineStatus {
+  if (v.given) return "done";
+  if (v.due! < today) return "overdue";
+  return v.due! <= addDays(today, DUE_WINDOW_DAYS) ? "due" : "upcoming";
+}
+
+/** The date a row is shown and sorted by: when it was given, else when it is due. */
+export function vaccineDate(v: GoatVaccination): string {
+  return v.given?.date ?? v.due!;
+}
+
+/** Was this goat on the farm that day? A goat sold that day still counts (it may have been dosed first). */
+export function onFarmOn(goat: Pick<Goat, "purchaseDate" | "sale">, day: string): boolean {
+  return goat.purchaseDate <= day && (!goat.sale || goat.sale.date >= day);
+}

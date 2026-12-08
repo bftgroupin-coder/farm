@@ -15,8 +15,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
 });
 
 export function homeFor(role: Role) {
-  // Dashboard is built last; until then the owner lands on Goats.
-  return role === "authority" ? "/goats" : "/staff";
+  return role === "authority" ? "/dashboard" : "/staff";
 }
 
 /** Any signed-in user. Redirects to login otherwise. */

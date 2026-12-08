@@ -2,67 +2,61 @@
 
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { requireAuthority, requireUser } from "@/lib/auth";
-import { mutate } from "@/lib/db";
-import { nowTime, todayISO } from "@/lib/dates";
+import { requireAuthority } from "@/lib/auth";
+import { removeMilk, removeSupply, saveMilkEntry } from "@/lib/data/milk";
+import { formatDate, todayISO } from "@/lib/dates";
 import { date, FormError, num, oneOf, text } from "@/lib/form";
 import { litres } from "@/lib/format";
-import { MILK_SESSIONS, type ActionState } from "@/lib/types";
+import { MILK_SESSIONS, type ActionState, type MilkRecord, type SupplyRecord } from "@/lib/types";
 import { run } from "./run";
 
-/** Authority and staff can both record a milking. Staff entries also appear in the activity feed. */
-export async function recordMilk(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const user = await requireUser();
-  return run(async () => {
-    const today = todayISO();
-    // Staff can only record for today; the authority can back-fill.
-    const day = user.role === "authority" ? date(fd, "date", { required: true })! : today;
-    if (day > today) throw new FormError("You can't record milk for a future date.");
-    const session = oneOf(fd, "session", MILK_SESSIONS);
-    const amount = num(fd, "litres", { required: true, min: 0.1, max: 10000 })!;
-    const fat = num(fd, "fat", { max: 15 });
-
-    await mutate((db) => {
-      db.milk.push({ id: randomUUID(), date: day, session, litres: amount, fat, recordedBy: user.id });
-      if (user.role === "staff") {
-        db.activity.push({
-          id: randomUUID(),
-          date: day,
-          time: nowTime(),
-          userId: user.id,
-          type: "Milking",
-          quantity: litres(amount),
-          notes: `${session} milking${fat ? ` · fat ${fat}%` : ""}`,
-          seen: false,
-        });
-      }
-    });
-    return `${session} milking of ${litres(amount)} saved.`;
-  });
-}
-
-export async function recordSupply(_prev: ActionState, fd: FormData): Promise<ActionState> {
+/**
+ * The Record milk form: a milking (session + litres + fat), a supply to a
+ * buyer (litres + rate), or both for the same date. Each half is optional,
+ * but a half that is started must be complete.
+ */
+export async function saveMilk(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireAuthority();
   return run(async () => {
     const day = date(fd, "date", { required: true })!;
-    if (day > todayISO()) throw new FormError("You can't record supply for a future date.");
-    const amount = num(fd, "litres", { required: true, min: 0.1, max: 10000 })!;
-    const rate = num(fd, "rate", { required: true, min: 0, max: 1000 })!;
-    const buyer = text(fd, "buyer", { required: true, max: 80 });
-    await mutate((db) => {
-      db.supply.push({ id: randomUUID(), date: day, buyer, litres: amount, rate, recordedBy: user.id });
+    if (day > todayISO()) throw new FormError("You can't record milk for a future date.");
+
+    const collected = num(fd, "litres", { min: 0.1, max: 10000 });
+    const fat = num(fd, "fat", { min: 0.1, max: 15 });
+    const supplied = num(fd, "supplied", { min: 0.1, max: 10000 });
+    const rate = num(fd, "rate", { min: 0, max: 1000 });
+    const buyer = text(fd, "buyer", { max: 80 });
+
+    if (collected == null && fat != null) throw new FormError("Enter the litres collected along with the fat %.");
+    if (supplied == null && rate != null) throw new FormError("Enter the litres supplied along with the rate.");
+    if (collected == null && supplied == null) throw new FormError("Enter the litres collected, the litres supplied, or both.");
+    if (supplied != null && !buyer) throw new FormError("Please fill in who the milk was supplied to.");
+    if (supplied != null && rate == null) throw new FormError("Please enter the rate per litre.");
+
+    const milk: MilkRecord | undefined =
+      collected != null ? { id: randomUUID(), date: day, session: oneOf(fd, "session", MILK_SESSIONS), litres: collected, fat, recordedBy: user.id } : undefined;
+    const supply: SupplyRecord | undefined =
+      supplied != null ? { id: randomUUID(), date: day, buyer, litres: supplied, rate: rate!, recordedBy: user.id } : undefined;
+
+    await saveMilkEntry({ milk, supply }, (existing) => {
+      const clash = milk && existing.find((m) => m.date === milk.date && m.session === milk.session);
+      if (clash) {
+        throw new FormError(
+          `${clash.session} milk for ${formatDate(clash.date)} is already recorded (${litres(clash.litres)}). Delete that entry first to replace it.`,
+        );
+      }
     });
-    return `Supply of ${litres(amount)} to ${buyer} saved.`;
+
+    const parts = [milk && `${milk.session.toLowerCase()} milking of ${litres(milk.litres)}`, supply && `supply of ${litres(supply.litres)} to ${supply.buyer}`];
+    const saved = parts.filter(Boolean).join(" and ");
+    return `${saved.charAt(0).toUpperCase()}${saved.slice(1)} saved for ${formatDate(day)}.`;
   });
 }
 
 export async function deleteMilkEntry(fd: FormData) {
   await requireAuthority();
   const id = String(fd.get("id") ?? "");
-  const kind = fd.get("kind");
-  await mutate((db) => {
-    if (kind === "supply") db.supply = db.supply.filter((s) => s.id !== id);
-    else db.milk = db.milk.filter((m) => m.id !== id);
-  });
+  if (fd.get("kind") === "supply") await removeSupply(id);
+  else await removeMilk(id);
   revalidatePath("/", "layout");
 }

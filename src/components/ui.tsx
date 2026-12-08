@@ -30,11 +30,11 @@ export function CardTitle({ children, action }: { children: ReactNode; action?: 
   );
 }
 
-export function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" }) {
+export function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" | "bad" }) {
   return (
     <div className="card flex flex-col gap-2 p-5">
       <span className="text-sm font-medium text-muted">{label}</span>
-      <span className={`font-display text-3xl font-semibold ${tone === "warn" ? "text-warn-fg" : ""}`}>{value}</span>
+      <span className={`font-display text-3xl font-semibold ${tone === "warn" ? "text-warn-fg" : tone === "bad" ? "text-bad-fg" : ""}`}>{value}</span>
       {sub ? <span className="text-[13px] text-muted">{sub}</span> : null}
     </div>
   );

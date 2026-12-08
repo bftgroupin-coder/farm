@@ -33,6 +33,7 @@ export async function importFarmData(db: Db, data: FarmData) {
     vaccinations: data.vaccinations,
     goatBatches,
     goats,
+    goatVaccinations: data.goatVaccinations ?? [],
     milk: data.milk,
     supply: data.supply,
     expenses: data.expenses,

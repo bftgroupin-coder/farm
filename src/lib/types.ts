@@ -142,7 +142,37 @@ export interface GoatSale {
   recordedBy: string;
 }
 
-export const MILK_SESSIONS = ["Morning", "Evening"] as const;
+/** Vaccines (and deworming) the form suggests; any other name can be typed. */
+export const GOAT_VACCINES = ["PPR", "Enterotoxaemia (ET)", "Goat pox", "FMD", "Deworming"] as const;
+
+/**
+ * One dose for a batch: planned ahead (`due`), given (`given`), or a planned
+ * dose that was then given (both). Given goats are listed by id; `batchSize`
+ * is how many goats were in the batch that day, for "48 of 52".
+ */
+export interface GoatVaccination {
+  id: string;
+  batchId: string;
+  vaccine: string;
+  due?: string;
+  given?: GoatDose;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface GoatDose {
+  date: string;
+  goatIds: string[];
+  batchSize: number;
+  /** Vet or staff member who gave it. */
+  by?: string;
+  cost?: number;
+  /** The linked "Veterinary & medicine" expense, when there was a cost. */
+  expenseId?: string;
+  recordedBy: string;
+}
+
+export const MILK_SESSIONS =["Morning", "Evening"] as const;
 export type MilkSession = (typeof MILK_SESSIONS)[number];
 
 export interface MilkRecord {
@@ -196,6 +226,8 @@ export interface Expense {
   addedAt?: string;
   /** Set on the "Staff wages" expense a salary payment creates; the two are deleted together. */
   salaryPaymentId?: string;
+  /** Set on the expense a goat vaccination's cost creates. Deleting the expense clears that cost. */
+  goatVaccinationId?: string;
 }
 
 /** Someone on the payroll. They don't need a login; `userId` links one if they have it. */
@@ -285,6 +317,7 @@ export interface FarmData {
   vaccinations: Vaccination[];
   goatBatches: GoatBatch[];
   goats: Goat[];
+  goatVaccinations: GoatVaccination[];
   milk: MilkRecord[];
   supply: SupplyRecord[];
   expenses: Expense[];

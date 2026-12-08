@@ -7,6 +7,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAuthority } from "@/lib/auth";
 import * as expenses from "@/lib/data/expenses";
+import { setGoatVaccinationCost } from "@/lib/data/goat-vaccinations";
 import { removePayment } from "@/lib/data/staff";
 import { UPLOAD_DIR } from "@/lib/db";
 import { todayISO } from "@/lib/dates";
@@ -45,6 +46,8 @@ export async function updateExpense(_prev: ActionState, fd: FormData): Promise<A
     const bill = await saveBill(fd, `${id}-${Date.now()}`);
     const before = await expenses.updateExpense(id, { ...fields, ...(bill ? { bill } : {}) });
     if (bill && before.bill) await deleteBillFile(before.bill.file);
+    // A vaccine's cost follows its expense.
+    if (before.goatVaccinationId && before.amount !== fields.amount) await setGoatVaccinationCost(before.goatVaccinationId, fields.amount);
     return "Expense updated.";
   });
   if (result.ok) redirect(returnTo(fd));
@@ -58,6 +61,8 @@ export async function deleteExpense(fd: FormData) {
   // A salary expense goes with its payment, or the payroll would still count it.
   const removed = linked ? (await removePayment(linked), null) : await expenses.removeExpense(id);
   if (removed?.bill) await deleteBillFile(removed.bill.file);
+  // The vaccination stays on record, without a cost.
+  if (removed?.goatVaccinationId) await setGoatVaccinationCost(removed.goatVaccinationId, undefined);
   revalidatePath("/", "layout");
   redirect(returnTo(fd));
 }
