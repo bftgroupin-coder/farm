@@ -1,6 +1,8 @@
 import "server-only";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { loadFarm, mutateFarm } from "./db-mongo";
+import { mongoEnabled } from "./mongo";
 import { buildSeed } from "./seed";
 import type { FarmData } from "./types";
 
@@ -9,8 +11,9 @@ import type { FarmData } from "./types";
  * Every write goes through `mutate`, which serialises writes so two
  * requests can't overwrite each other's changes.
  *
- * To move to a real database later, keep these function signatures and
- * swap the implementation.
+ * When MONGODB_URI is set the same two functions read and write MongoDB
+ * Atlas instead (db-mongo.ts); run `npm run db:setup` once to create the
+ * indexes and copy data/farm.json into the database.
  */
 
 export const DATA_DIR = path.join(/* turbopackIgnore: true */ process.cwd(), "data");
@@ -49,12 +52,13 @@ async function save(data: FarmData) {
 export async function readDb(): Promise<FarmData> {
   // Wait for in-flight writes so readers never see a half-applied change.
   await writeChain.catch(() => {});
-  return load();
+  return mongoEnabled() ? loadFarm() : load();
 }
 
 /** Apply a change and persist it. The callback may return a value. */
 export function mutate<T>(fn: (data: FarmData) => T | Promise<T>): Promise<T> {
   const run = writeChain.catch(() => {}).then(async () => {
+    if (mongoEnabled()) return mutateFarm(fn);
     const data = await load();
     const result = await fn(data);
     await save(data);
