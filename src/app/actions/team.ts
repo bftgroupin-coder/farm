@@ -23,7 +23,7 @@ export async function addStaff(_prev: ActionState, fd: FormData): Promise<Action
     if (!/^[a-z0-9._-]{3,30}$/.test(username)) {
       throw new FormError("Username: 3–30 characters, letters, numbers, dot, dash or underscore.");
     }
-    const role = fd.get("role") === "authority" ? "authority" : "staff";
+    const role = "staff"; // one owner per farm: never a second authority
     const passwordHash = await hashPassword(password(fd));
     await mutate((db) => {
       if (db.users.some((u) => u.username === username)) throw new FormError(`Username "${username}" is taken.`);

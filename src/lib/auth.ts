@@ -14,6 +14,12 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   return u ? { id: u.id, name: u.name, username: u.username, role: u.role } : null;
 });
 
+/** True once the farm's single owner account exists (sign-up is then closed). */
+export async function ownerExists(): Promise<boolean> {
+  const db = await readDb();
+  return db.users.some((u) => u.role === "authority");
+}
+
 export function homeFor(role: Role) {
   return role === "authority" ? "/dashboard" : "/staff";
 }

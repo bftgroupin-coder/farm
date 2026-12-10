@@ -1,5 +1,9 @@
+import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Sidebar } from "@/components/sidebar";
+
+/** Owner-only screens behind login: never indexed. */
+export const metadata: Metadata = { robots: { index: false, follow: false } };
 
 /** Shell for the owner's screens: side menu + page. Each page checks access itself. */
 export default function AuthorityLayout({ children }: { children: ReactNode }) {
