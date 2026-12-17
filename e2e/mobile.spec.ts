@@ -140,7 +140,7 @@ test.describe("Phone menu", () => {
     await nav.getByRole("button", { name: "Menu" }).click();
     await expect(nav.getByRole("link", { name: "Cows", exact: true })).toBeVisible();
 
-    const { width, height } = page.viewportSize()!;
+    const { height } = page.viewportSize()!;
     await page.mouse.click(10, height / 2);
     await expect(nav.getByRole("link", { name: "Cows", exact: true })).toBeHidden();
     await expect(page).toHaveURL(/\/dashboard$/);

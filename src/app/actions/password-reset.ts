@@ -1,5 +1,6 @@
 "use server";
 
+import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { mutate, readDb } from "@/lib/db";
 import { FormError } from "@/lib/form";
@@ -90,9 +91,10 @@ export async function resetPassword(_prev: ActionState, fd: FormData): Promise<A
       delete u.resetTokenHash;
       delete u.resetExpires;
     });
-    return { ok: true, message: "Your password has been changed. You can log in with it now." };
   } catch (err) {
     if (err instanceof FormError) return { error: err.message };
     throw err;
   }
+  // Straight on to Log in, which says the password was changed.
+  redirect("/?reset=done");
 }

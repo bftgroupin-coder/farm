@@ -236,7 +236,10 @@ test.describe("Forgot and reset password", () => {
     await page.getByLabel("New password", { exact: true }).fill("brandnew99");
     await page.getByLabel("Confirm new password").fill("brandnew99");
     await page.getByRole("button", { name: "Save new password" }).click();
-    await expect(formMessage(page)).toHaveText("Your password has been changed. You can log in with it now.");
+    // Saving goes straight to Log in, which says the password was changed.
+    await expect(page).toHaveURL(/\/\?reset=done$/);
+    await expect(page.getByRole("status")).toHaveText("Your password has been changed. Log in with your new password.");
+    await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
 
     await page.goto(`/reset-password?token=${token}`);
     await expect(page.getByRole("heading", { name: "Link not valid" })).toBeVisible();
