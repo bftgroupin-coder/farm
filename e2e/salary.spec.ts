@@ -152,8 +152,7 @@ test.describe("Recording payments", () => {
   test("an advance comes off the balance and is saved as a Staff wages expense", async ({ page }) => {
     await page.goto("/salary");
     await recordPayment(page, { type: "Advance", staff: "Anita P.", amount: "3000", note: "School fees" });
-    // The app adds "." after the name, which already ends in one (cosmetic: "Anita P..").
-    await expect(paymentMessage(page)).toHaveText("Advance of ₹3,000 saved for Anita P..");
+    await expect(paymentMessage(page)).toHaveText("Advance of ₹3,000 saved for Anita P.");
     await expect(row(page, "Anita P.")).toContainText(/₹3,000.*₹17,000.*Part paid/);
     await expect(page.getByRole("region", { name: "Payment history" }).getByRole("row").filter({ hasText: "School fees" })).toContainText(/Anita P\..*Advance.*Cash.*₹3,000/);
     // The form clears for the next entry.
@@ -172,14 +171,14 @@ test.describe("Recording payments", () => {
     await paymentForm(page).getByLabel("Staff").selectOption({ label: "Suresh M." });
     await expect(paymentForm(page).getByLabel("Amount (₹)")).toHaveAttribute("placeholder", "₹13,000 left");
     await recordPayment(page, { type: "Salary", staff: "Suresh M." });
-    await expect(paymentMessage(page)).toHaveText("Salary of ₹13,000 saved for Suresh M..");
+    await expect(paymentMessage(page)).toHaveText("Salary of ₹13,000 saved for Suresh M.");
     await expect(row(page, "Suresh M.")).toContainText(/₹0.*Paid/);
   });
 
   test("a bonus is extra and does not change the balance", async ({ page }) => {
     await page.goto("/salary");
     await recordPayment(page, { type: "Bonus", staff: "Ravi K.", amount: "1000" });
-    await expect(paymentMessage(page)).toHaveText("Bonus of ₹1,000 saved for Ravi K..");
+    await expect(paymentMessage(page)).toHaveText("Bonus of ₹1,000 saved for Ravi K.");
     await expect(row(page, "Ravi K.")).toContainText("Paid");
     const ravi = staffByName("Ravi K.").id;
     const bonus = readFarm().salaryPayments.find((p) => p.staffId === ravi && p.type === "Bonus" && p.date === todayISO())!;

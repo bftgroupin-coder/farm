@@ -67,7 +67,7 @@ export async function recordSalaryPayment(_prev: ActionState, fd: FormData): Pro
       note: optionalText(fd, "note", 160),
       recordedBy: user.id,
     });
-    return `${type} of ${rupees(payment.amount)} saved for ${member.name}.`;
+    return `${type} of ${rupees(payment.amount)} saved for ${member.name.replace(/\.?$/, ".")}`;
   });
 }
 

@@ -214,33 +214,19 @@ test.describe("Milk Production: Record milk form", () => {
     expect(readFarm().supply.filter((s) => s.date === day)).toEqual([expect.objectContaining({ buyer: "Hotel Annapoorna", litres: 25, rate: 50 })]);
   });
 
-  // App bug: the rate box is pre-filled with the last buyer's rate, so a
-  // milking-only entry (supply left empty, as the hint "Fill in the milking,
-  // the supply, or both" invites) is refused with "Enter the litres supplied
-  // along with the rate." until the owner clears the rate box by hand.
-  // src/app/actions/milk.ts:29 rejects any rate without supplied litres, and
-  // src/components/milk-form.tsx:117 pre-fills that rate.
-  test.fail("saves only a milking, leaving the pre-filled supply rate alone", async ({ page }) => {
+  // The rate box comes pre-filled with the last buyer's rate; a milking on its own must still save.
+  test("saves only a milking, leaving the pre-filled supply rate alone", async ({ page }) => {
     const day = addDays(todayISO(), -202);
     await page.goto("/milk");
+    await expect(page.getByLabel("Rate per litre (₹)")).not.toHaveValue("");
     await page.getByLabel("Date").fill(day);
     await page.getByLabel("Session").selectOption("Evening");
     await page.getByLabel("Litres collected").fill("180");
-    await page.getByRole("button", { name: "Save entry" }).click();
-    await expect(formMessage(page)).toHaveText(`Evening milking of 180 L saved for ${shortDate(day)}.`, { timeout: 5_000 });
-  });
-
-  test("saves only a milking once the rate box is cleared", async ({ page }) => {
-    const day = addDays(todayISO(), -202);
-    await page.goto("/milk");
-    await page.getByLabel("Date").fill(day);
-    await page.getByLabel("Session").selectOption("Evening");
-    await page.getByLabel("Litres collected").fill("180");
-    await page.getByLabel("Rate per litre (₹)").fill("");
     await page.getByRole("button", { name: "Save entry" }).click();
     await expect(formMessage(page)).toHaveText(`Evening milking of 180 L saved for ${shortDate(day)}.`);
     expect(readFarm().milk.filter((m) => m.date === day)).toEqual([expect.objectContaining({ session: "Evening", litres: 180 })]);
     expect(readFarm().milk.find((m) => m.date === day)!.fat).toBeUndefined();
+    expect(readFarm().supply.filter((s) => s.date === day)).toHaveLength(0);
   });
 
   test("picking a buyer used before fills in their last rate", async ({ page }) => {
@@ -273,7 +259,6 @@ test.describe("Milk Production: Record milk form", () => {
   const invalid: { name: string; fill: Record<string, string>; error: string }[] = [
     { name: "an empty form", fill: { "Rate per litre (₹)": "" }, error: "Enter the litres collected, the litres supplied, or both." },
     { name: "fat % without litres", fill: { "Fat %": "4", "Rate per litre (₹)": "" }, error: "Enter the litres collected along with the fat %." },
-    { name: "a rate without litres supplied", fill: { "Litres collected": "10", "Rate per litre (₹)": "40" }, error: "Enter the litres supplied along with the rate." },
     { name: "litres supplied without a buyer", fill: { "Supplied to": "", "Litres supplied": "10" }, error: "Please fill in who the milk was supplied to." },
     { name: "litres supplied without a rate", fill: { "Litres supplied": "10", "Rate per litre (₹)": "" }, error: "Please enter the rate per litre." },
   ];

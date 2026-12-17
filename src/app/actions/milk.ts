@@ -13,7 +13,9 @@ import { run } from "./run";
 /**
  * The Record milk form: a milking (session + litres + fat), a supply to a
  * buyer (litres + rate), or both for the same date. Each half is optional,
- * but a half that is started must be complete.
+ * but a half that is started must be complete. The buyer and rate boxes come
+ * pre-filled, so the supply only counts as started once litres supplied are
+ * entered; a rate on its own is ignored.
  */
 export async function saveMilk(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireAuthority();
@@ -28,7 +30,6 @@ export async function saveMilk(_prev: ActionState, fd: FormData): Promise<Action
     const buyer = text(fd, "buyer", { max: 80 });
 
     if (collected == null && fat != null) throw new FormError("Enter the litres collected along with the fat %.");
-    if (supplied == null && rate != null) throw new FormError("Enter the litres supplied along with the rate.");
     if (collected == null && supplied == null) throw new FormError("Enter the litres collected, the litres supplied, or both.");
     if (supplied != null && !buyer) throw new FormError("Please fill in who the milk was supplied to.");
     if (supplied != null && rate == null) throw new FormError("Please enter the rate per litre.");
