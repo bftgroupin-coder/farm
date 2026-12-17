@@ -112,6 +112,42 @@ test.describe("Phone menu", () => {
     await expect(nav.getByRole("link", { name: "Profit & Loss" })).toHaveAttribute("aria-current", "page");
   });
 
+  test("Menu slides a side drawer in from the right, over the page", async ({ page }) => {
+    await open(page, "/cows", "Cows");
+    const h1 = page.getByRole("heading", { level: 1 });
+    const before = (await h1.boundingBox())!;
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await nav.getByRole("button", { name: "Menu" }).click();
+
+    const drawer = page.locator("#main-menu");
+    await expect(drawer).toBeVisible();
+    await expect(async () => {
+      const box = (await drawer.boundingBox())!;
+      expect(box.x + box.width).toBe(page.viewportSize()!.width);
+      expect(box.y).toBe(0);
+      expect(box.height).toBe(page.viewportSize()!.height);
+      expect(box.width).toBeLessThan(page.viewportSize()!.width);
+    }).toPass();
+    // The page stays where it was (the drawer floats over it) and can't scroll behind it.
+    expect((await h1.boundingBox())!.y).toBe(before.y);
+    expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).toBe("hidden");
+    await expect(nav.getByRole("button", { name: "Close" })).toBeFocused();
+  });
+
+  test("tapping the dimmed page closes the drawer and focus returns to Menu", async ({ page }) => {
+    await open(page, "/dashboard", PAGES[0].h1);
+    const nav = page.getByRole("navigation", { name: "Main" });
+    await nav.getByRole("button", { name: "Menu" }).click();
+    await expect(nav.getByRole("link", { name: "Cows", exact: true })).toBeVisible();
+
+    const { width, height } = page.viewportSize()!;
+    await page.mouse.click(10, height / 2);
+    await expect(nav.getByRole("link", { name: "Cows", exact: true })).toBeHidden();
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(nav.getByRole("button", { name: "Menu" })).toBeFocused();
+    expect(await page.evaluate(() => getComputedStyle(document.body).overflow)).not.toBe("hidden");
+  });
+
   test("menu links and the Menu button are big enough to tap", async ({ page }) => {
     await open(page, "/dashboard", PAGES[0].h1);
     const nav = page.getByRole("navigation", { name: "Main" });

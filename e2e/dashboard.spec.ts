@@ -138,7 +138,7 @@ test.describe("Dashboard with the demo farm", () => {
     const nav = page.getByRole("navigation", { name: "Main" });
     await expect(nav.getByRole("link", { name: "Dashboard" })).toHaveAttribute("aria-current", "page");
     await expect(nav.getByRole("link", { name: "Cows" })).not.toHaveAttribute("aria-current", "page");
-    await expect(nav.getByText("My Farm")).toBeVisible();
+    await expect(nav.getByText("My Farm").filter({ visible: true })).toBeVisible();
   });
 });
 

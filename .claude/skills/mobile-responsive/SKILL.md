@@ -22,7 +22,8 @@ Write mobile-first: base classes are the phone layout, add `sm:`/`lg:` for wider
 
 - **App shell** — `src/app/(authority)/layout.tsx` + `components/sidebar.tsx` +
   `components/sidebar-frame.tsx`. Below `lg` the menu is a sticky top bar with a
-  Menu button; at `lg` it is a sticky full-height side menu. New owner pages go
+  Menu button that slides the side menu in from the right as a drawer over the page
+  (dimmed backdrop, Close, Escape); at `lg` it is a sticky full-height side menu. New owner pages go
   under `src/app/(authority)/` and get this for free. Add nav links in `nav-links.tsx`.
 - **Page wrapper** — `<main className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-8 sm:px-6">`.
 - **Summary tiles** — wrap `<Kpi>`s in `className="stat-grid"` (2 per row on phones,
