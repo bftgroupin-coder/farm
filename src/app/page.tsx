@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { login } from "@/app/actions/auth";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AuthShell } from "@/components/auth-shell";
+import { PasswordInput } from "@/components/password-input";
 import { Field } from "@/components/ui";
 import { getCurrentUser, homeFor, ownerExists } from "@/lib/auth";
 
@@ -30,16 +31,19 @@ export default function LoginPage() {
 
       <div className="flex flex-col gap-1.5">
         <h2 className="text-2xl font-semibold">Log in</h2>
-        <p className="text-sm text-muted">Enter the farm owner&apos;s username and password.</p>
+        <p className="text-sm text-muted">Enter the farm owner&apos;s username or email, and password.</p>
       </div>
 
       <ActionForm action={login} className="flex flex-col gap-5" aria-label="Log in">
-        <Field label="Username" htmlFor="username">
+        <Field label="Username or email" htmlFor="username">
           <input id="username" name="username" className="input" required autoComplete="username" autoCapitalize="none" spellCheck={false} />
         </Field>
 
         <Field label="Password" htmlFor="password">
-          <input id="password" name="password" type="password" className="input" required autoComplete="current-password" />
+          <PasswordInput id="password" name="password" required autoComplete="current-password" />
+          <Link href="/forgot-password" className="self-end text-sm font-semibold text-brand underline-offset-2 hover:underline">
+            Forgot password?
+          </Link>
         </Field>
 
         <SubmitButton className="btn-primary w-full" pendingText="Logging in…">

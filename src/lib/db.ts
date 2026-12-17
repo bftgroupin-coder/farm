@@ -1,6 +1,7 @@
 import "server-only";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { connection } from "next/server";
 import { loadFarm, mutateFarm } from "./db-mongo";
 import { mongoEnabled } from "./mongo";
 import { buildSeed } from "./seed";
@@ -16,7 +17,11 @@ import type { FarmData } from "./types";
  * indexes and copy data/farm.json into the database.
  */
 
-export const DATA_DIR = path.join(/* turbopackIgnore: true */ process.cwd(), "data");
+// FARM_DATA_DIR moves the store elsewhere: the Playwright tests use a
+// throwaway folder so they never touch the real farm data.
+export const DATA_DIR = process.env.FARM_DATA_DIR
+  ? path.resolve(/* turbopackIgnore: true */ process.env.FARM_DATA_DIR)
+  : path.join(/* turbopackIgnore: true */ process.cwd(), "data");
 export const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const DB_FILE = path.join(DATA_DIR, "farm.json");
 
@@ -50,6 +55,10 @@ async function save(data: FarmData) {
 
 /** Read the whole farm. Always call this after an auth check. */
 export async function readDb(): Promise<FarmData> {
+  // Farm data is live: read it per request, never at build time. Without this,
+  // the clock reads inside the MongoDB driver trip Next's prerender check
+  // (blocking-prerender-current-time).
+  await connection();
   // Wait for in-flight writes so readers never see a half-applied change.
   await writeChain.catch(() => {});
   return mongoEnabled() ? loadFarm() : load();

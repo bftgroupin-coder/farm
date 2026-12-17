@@ -44,7 +44,7 @@ export async function importFarmData(db: Db, data: FarmData) {
     salaryPayments: data.salaryPayments ?? [],
     staffDays: data.staffDays ?? [],
   };
-  await db.collection<Collections["settings"]>("settings").insertOne({ _id: "farm", farmName: data.farmName });
+  await db.collection<Collections["settings"]>("settings").insertOne({ _id: "farm", farmName: data.farmName, ...(data.options ? { options: data.options } : {}) });
   for (const [name, docs] of Object.entries(lists)) {
     // insertMany adds _id to the objects it is given; pass copies.
     if (docs.length) await db.collection(name).insertMany(docs.map((d) => ({ ...d })));

@@ -42,7 +42,7 @@ export async function loadFarm(): Promise<FarmData> {
     db.collection<Collections["settings"]>("settings").findOne({ _id: "farm" }),
     ...LISTS.map((name) => db.collection(name).find({}, { projection: { _id: 0 } }).toArray()),
   ]);
-  const data = { version: 1, farmName: settings?.farmName ?? "My Farm" } as FarmData;
+  const data = { version: 1, farmName: settings?.farmName ?? "My Farm", options: settings?.options } as FarmData;
   LISTS.forEach((name, i) => {
     (data as unknown as Record<string, unknown>)[name] = lists[i];
   });
@@ -56,11 +56,12 @@ export async function saveChanges(before: FarmData, after: FarmData) {
   const db = await getDb();
   const writes: Promise<unknown>[] = [];
 
-  if (after.farmName !== before.farmName) {
+  const optionsChanged = JSON.stringify(after.options ?? {}) !== JSON.stringify(before.options ?? {});
+  if (after.farmName !== before.farmName || optionsChanged) {
     writes.push(
       db.collection<Collections["settings"]>("settings").updateOne(
         { _id: "farm" },
-        { $set: { farmName: after.farmName } },
+        { $set: { farmName: after.farmName, ...(optionsChanged ? { options: after.options ?? {} } : {}) } },
         { upsert: true },
       ),
     );

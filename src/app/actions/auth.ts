@@ -16,7 +16,8 @@ export async function login(_prev: ActionState, fd: FormData): Promise<ActionSta
   if (!username || !password) return { error: "Enter your username and password." };
 
   const db = await readDb();
-  const user = db.users.find((u) => u.username === username);
+  // The username or the saved email both work, since Forgot password asks for the email.
+  const user = db.users.find((u) => u.username === username || (u.email && u.email === username));
   const valid = user ? await verifyPassword(password, user.passwordHash) : false;
   if (!user || !valid) return { error: "Wrong username or password." };
   if (!user.active) return { error: "This account has been switched off." };
@@ -36,6 +37,8 @@ export async function signup(_prev: ActionState, fd: FormData): Promise<ActionSt
     if (!/^[a-z0-9._@+-]{3,60}$/.test(username)) {
       throw new FormError("Username: 3–60 characters, letters, numbers or . _ @ + -");
     }
+    const email = text(fd, "email", { required: true, max: 120 }).toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new FormError("Enter a valid email address.");
     const password = String(fd.get("password") ?? "");
     if (password.length < 8) throw new FormError("Password must be at least 8 characters.");
     if (password !== String(fd.get("confirm") ?? "")) throw new FormError("The two passwords don't match.");
@@ -48,7 +51,7 @@ export async function signup(_prev: ActionState, fd: FormData): Promise<ActionSt
       }
       if (db.users.some((u) => u.username === username)) throw new FormError(`Username "${username}" is taken.`);
       const id = randomUUID();
-      db.users.push({ id, username, name, role: "authority", passwordHash, active: true, createdAt: new Date().toISOString() });
+      db.users.push({ id, username, name, email, role: "authority", passwordHash, active: true, createdAt: new Date().toISOString() });
       return id;
     });
   } catch (err) {

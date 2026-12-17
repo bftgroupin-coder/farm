@@ -70,7 +70,8 @@
   @apply text-[13px] font-semibold text-ink;
 }
 @utility input {
-  @apply min-h-11 w-full rounded-[10px] border border-field bg-surface px-3 text-[15px] text-ink placeholder:text-muted/70 focus:outline-2 focus:outline-offset-1 focus:outline-brand;
+  /* 16px on touch screens: iOS Safari zooms the page into any field with smaller text. */
+  @apply min-h-11 w-full rounded-[10px] border border-field bg-surface px-3 text-base text-ink placeholder:text-muted/70 focus:outline-2 focus:outline-offset-1 focus:outline-brand lg:text-[15px];
 }
 @utility textarea {
   @apply input py-3;
@@ -87,12 +88,22 @@
 @utility btn-danger {
   @apply btn border border-field bg-surface text-bad-fg hover:bg-bad-bg hover:text-bad-fg;
 }
+/* Full 44px touch height on phones and tablets, compact on desktop (lg+). */
 @utility btn-sm {
-  @apply min-h-9 px-3 text-[13px];
+  @apply min-h-11 px-3 text-[13px] lg:min-h-9;
+}
+/* Summary tiles: two per row on phones, as many 200px tiles as fit above that. */
+@utility stat-grid {
+  @apply grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(200px,1fr))] sm:gap-4;
 }
 @utility th {
   @apply px-4 py-3 text-left text-[13px] font-semibold text-muted;
 }
 @utility td {
   @apply px-4 py-3;
+}
+
+/* Edge adds its own reveal button to password fields; PasswordInput has one already. */
+input::-ms-reveal {
+  display: none;
 }

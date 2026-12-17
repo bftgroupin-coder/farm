@@ -1,0 +1,403 @@
+import { expect, test, type Page } from "@playwright/test";
+import type { GoatVaccination } from "../src/lib/types";
+import { addDays, readFarm, resetFarm, todayISO, updateFarm, freshFarmForEachFile } from "./support/farm";
+
+/*
+ * Goat vaccination (/goats/vaccination). The demo farm has no doses yet, one
+ * batch on the farm (Batch 2: G001–G005, bought 75 days ago) and Batch 1 fully sold.
+ */
+
+freshFarmForEachFile();
+test.beforeEach(() => resetFarm());
+
+const URL = "/goats/vaccination";
+const batch2 = () => readFarm().goatBatches.find((b) => b.name === "Batch 2")!;
+const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+
+const form = (page: Page) => page.getByRole("form", { name: "Record vaccination" });
+const message = (page: Page, name = "Record vaccination") => page.getByRole("form", { name }).locator("p[aria-live=polite]").last();
+const kpi = (page: Page, label: string) => page.getByRole("region", { name: "Vaccination summary" }).locator(".card", { has: page.getByText(label, { exact: true }) });
+const schedule = (page: Page) => page.getByRole("region", { name: "Vaccination schedule" });
+const scheduleRows = (page: Page) => schedule(page).locator("tbody tr");
+
+/** Put doses straight into the farm file. */
+function plant(...doses: Partial<GoatVaccination>[]) {
+  updateFarm((db) => {
+    const b = db.goatBatches.find((x) => x.name === "Batch 2")!;
+    for (const [i, d] of doses.entries()) {
+      db.goatVaccinations.push({ id: `dose-${i}`, batchId: b.id, vaccine: "PPR", createdBy: "x", createdAt: new Date().toISOString(), ...d } as GoatVaccination);
+    }
+  });
+}
+
+function givenToAll(date: string, extra: Partial<NonNullable<GoatVaccination["given"]>> = {}) {
+  const ids = readFarm().goats.filter((g) => g.batchId === batch2().id).map((g) => g.id);
+  return { date, goatIds: ids, batchSize: ids.length, recordedBy: "x", ...extra };
+}
+
+test.describe("Empty schedule", () => {
+  test("shows the demo farm's goats and an empty schedule", async ({ page }) => {
+    await page.goto(URL);
+    await expect(page).toHaveTitle(/Goat Vaccination/);
+    await expect(page.getByRole("heading", { level: 1, name: "Goat vaccination" })).toBeVisible();
+    await expect(page.getByText("1 batch · 5 goats on farm")).toBeVisible();
+
+    await expect(kpi(page, "Overdue")).toContainText("Nothing overdue");
+    await expect(kpi(page, "Due this week")).toContainText("Nothing due");
+    await expect(kpi(page, "Done this month")).toContainText("0 goats vaccinated");
+    await expect(kpi(page, "Next due")).toContainText("Nothing planned");
+    await expect(schedule(page)).toContainText("No vaccinations yet. Record one given, or plan the next one, with the form.");
+
+    // Only batches with goats on the farm can be picked.
+    const options = await form(page).getByLabel("Batch").locator("option").allTextContents();
+    expect(options).toEqual(["Batch 2 · 5 goats"]);
+    await expect(form(page).getByText("5 of 5 ticked")).toBeVisible();
+    await expect(form(page).getByLabel("Date given")).toHaveValue(todayISO());
+  });
+
+  test("links back to the goat batches", async ({ page }) => {
+    await page.goto(URL);
+    await page.getByRole("link", { name: "View goat batches" }).click();
+    await expect(page).toHaveURL(/\/goats$/);
+  });
+
+  test("with no goats on the farm the form says to add a batch first", async ({ page }) => {
+    updateFarm((db) => {
+      db.goats = [];
+      db.goatBatches = [];
+    });
+    await page.goto(URL);
+    await expect(page.getByText("0 batches · 0 goats on farm")).toBeVisible();
+    await expect(page.getByText("There are no goats on the farm.")).toBeVisible();
+    await page.getByRole("link", { name: "Add a batch" }).click();
+    await expect(page).toHaveURL(/\/goats$/);
+  });
+});
+
+test.describe("Recording a dose given", () => {
+  test("saves the ticked goats, adds the cost to Expenses and plans the next dose", async ({ page }) => {
+    const next = addDays(todayISO(), 30);
+    await page.goto(URL);
+    const f = form(page);
+    await f.getByLabel("Vaccine").fill("PPR");
+    await f.getByRole("checkbox", { name: "G003" }).uncheck();
+    await expect(f.getByText("4 of 5 ticked")).toBeVisible();
+    await f.getByLabel("Given by").fill("Dr. Rao");
+    await f.getByLabel("Cost (₹)").fill("750");
+    await f.getByLabel("Next dose due (optional)").fill(next);
+    await f.getByRole("button", { name: "Save vaccination" }).click();
+
+    await expect(message(page)).toHaveText(`PPR saved for 4 of 5 goats in Batch 2. Cost added to Expenses. Next dose planned for ${shortDate(next)}.`);
+    // The typed fields clear and every goat is ticked again.
+    await expect(f.getByLabel("Vaccine")).toHaveValue("");
+    await expect(f.getByLabel("Cost (₹)")).toHaveValue("");
+    await expect(f.getByText("5 of 5 ticked")).toBeVisible();
+
+    await expect(scheduleRows(page)).toHaveCount(2);
+    // The planned next dose comes first, then the dose given.
+    await expect(scheduleRows(page).nth(0)).toContainText("Upcoming");
+    await expect(scheduleRows(page).nth(0)).toContainText(`Due ${shortDate(next)}`);
+    await expect(scheduleRows(page).nth(0)).toContainText("5 goats");
+    await expect(scheduleRows(page).nth(1)).toContainText("Done");
+    await expect(scheduleRows(page).nth(1)).toContainText("4 of 5");
+    await expect(scheduleRows(page).nth(1)).toContainText("Dr. Rao · ₹750");
+    await expect(scheduleRows(page).nth(1)).toContainText(`Given ${shortDate(todayISO())}`);
+    await expect(kpi(page, "Done this month")).toContainText("4 goats vaccinated");
+    await expect(kpi(page, "Next due")).toContainText(shortDate(next));
+    await expect(kpi(page, "Next due")).toContainText("Batch 2 · PPR");
+
+    const db = readFarm();
+    const g003 = db.goats.find((g) => g.tag === "G003")!.id;
+    const given = db.goatVaccinations.find((v) => v.given)!;
+    expect(given).toMatchObject({ batchId: batch2().id, vaccine: "PPR" });
+    expect(given.given).toMatchObject({ date: todayISO(), batchSize: 5, by: "Dr. Rao", cost: 750 });
+    expect(given.given!.goatIds).toHaveLength(4);
+    expect(given.given!.goatIds).not.toContain(g003);
+    expect(db.goatVaccinations.find((v) => !v.given)).toMatchObject({ vaccine: "PPR", due: next, batchId: batch2().id });
+    const expense = db.expenses.find((e) => e.goatVaccinationId === given.id)!;
+    expect(expense).toMatchObject({
+      id: given.given!.expenseId,
+      date: todayISO(),
+      category: "Veterinary & medicine",
+      section: "goats",
+      description: "PPR — Batch 2, 4 goats",
+      amount: 750,
+    });
+  });
+
+  test("a dose with no cost or next date adds nothing else", async ({ page }) => {
+    await page.goto(URL);
+    const before = readFarm().expenses.length;
+    await form(page).getByLabel("Vaccine").fill("Deworming");
+    await form(page).getByRole("button", { name: "Save vaccination" }).click();
+    await expect(message(page)).toHaveText("Deworming saved for 5 of 5 goats in Batch 2.");
+    const db = readFarm();
+    expect(db.goatVaccinations).toHaveLength(1);
+    expect(db.goatVaccinations[0]!.given).not.toHaveProperty("cost");
+    expect(db.expenses).toHaveLength(before);
+  });
+
+  test("Untick all disables saving; Tick all brings everyone back", async ({ page }) => {
+    await page.goto(URL);
+    const f = form(page);
+    await f.getByRole("button", { name: "Untick all" }).click();
+    await expect(f.getByText("0 of 5 ticked")).toBeVisible();
+    await expect(f.getByRole("button", { name: "Save vaccination" })).toBeDisabled();
+    await f.getByRole("button", { name: "Tick all" }).click();
+    await expect(f.getByText("5 of 5 ticked")).toBeVisible();
+    await expect(f.getByRole("button", { name: "Save vaccination" })).toBeEnabled();
+  });
+
+  test("the goats listed follow the date given (bought after, or sold before, are left out)", async ({ page }) => {
+    updateFarm((db) => {
+      db.goats.find((g) => g.tag === "G005")!.sale = { date: addDays(todayISO(), -5), weight: 30, amount: 6000, recordedBy: "x" };
+    });
+    await page.goto(URL);
+    const f = form(page);
+    await expect(f.getByLabel("Batch").locator("option")).toHaveText(["Batch 2 · 4 goats"]);
+    await expect(f.getByText("4 of 4 ticked")).toBeVisible();
+    await expect(f.getByRole("checkbox", { name: "G005" })).toHaveCount(0);
+
+    // Six days ago G005 was still on the farm.
+    await f.getByLabel("Date given").fill(addDays(todayISO(), -6));
+    await expect(f.getByText("5 of 5 ticked")).toBeVisible();
+    await expect(f.getByRole("checkbox", { name: "G005" })).toBeChecked();
+
+    // Before the batch was bought there were no goats.
+    await f.getByLabel("Date given").fill(addDays(todayISO(), -100));
+    await expect(f.getByText("No goats were in this batch on that date.")).toBeVisible();
+    await expect(f.getByText("0 of 0 ticked")).toBeVisible();
+    await expect(f.getByRole("button", { name: "Save vaccination" })).toBeDisabled();
+  });
+
+  test("suggests the farm's vaccines and staff", async ({ page }) => {
+    await page.goto(URL);
+    const vaccines = await page.locator("#v-vaccines option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+    expect(vaccines).toEqual(expect.arrayContaining(["PPR", "Enterotoxaemia (ET)", "Goat pox", "FMD", "Deworming"]));
+    const givers = await page.locator("#v-givers option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+    expect(givers).toEqual(expect.arrayContaining(["Suresh M.", "Ravi K.", "Anita P."]));
+  });
+});
+
+test.describe("Recording a dose given: mistakes are caught", () => {
+  test("the next dose must come after the date given", async ({ page }) => {
+    await page.goto(URL);
+    const f = form(page);
+    await f.getByLabel("Vaccine").fill("PPR");
+    await f.getByLabel("Next dose due (optional)").evaluate((el: HTMLInputElement) => el.removeAttribute("min"));
+    await f.getByLabel("Next dose due (optional)").fill(todayISO());
+    await f.getByRole("button", { name: "Save vaccination" }).click();
+    await expect(message(page)).toHaveText("The next dose must be due after the date given.");
+    expect(readFarm().goatVaccinations).toHaveLength(0);
+  });
+
+  test("the date given can't be in the future", async ({ page }) => {
+    await page.goto(URL);
+    const f = form(page);
+    await expect(f.getByLabel("Date given")).toHaveAttribute("max", todayISO());
+    await f.getByLabel("Vaccine").fill("PPR");
+    await f.getByLabel("Date given").evaluate((el: HTMLInputElement) => el.removeAttribute("max"));
+    await f.getByLabel("Date given").fill(addDays(todayISO(), 3));
+    await f.getByRole("button", { name: "Save vaccination" }).click();
+    await expect(message(page)).toHaveText("The date given can't be in the future. To plan a dose, choose “Plan”.");
+  });
+
+  test("a cost of zero or less is refused", async ({ page }) => {
+    await page.goto(URL);
+    const f = form(page);
+    await f.getByLabel("Vaccine").fill("PPR");
+    await f.getByLabel("Cost (₹)").evaluate((el: HTMLInputElement) => el.removeAttribute("min"));
+    await f.getByLabel("Cost (₹)").fill("0");
+    await f.getByRole("button", { name: "Save vaccination" }).click();
+    await expect(message(page)).toHaveText("Cost must be a number between 1 and 10000000.");
+  });
+
+  test("the vaccine name is required", async ({ page }) => {
+    await page.goto(URL);
+    const f = form(page);
+    await f.getByLabel("Vaccine").evaluate((el: HTMLInputElement) => el.removeAttribute("required"));
+    await f.getByRole("button", { name: "Save vaccination" }).click();
+    await expect(message(page)).toHaveText("Please fill in vaccine.");
+  });
+});
+
+test.describe("Planning doses", () => {
+  async function plan(page: Page, vaccine: string, due: string) {
+    const f = form(page);
+    await f.locator("label", { hasText: /^Plan$/ }).click();
+    await expect(f.getByLabel("Date given")).toHaveCount(0);
+    await f.getByLabel("Vaccine").fill(vaccine);
+    await f.getByLabel("Due on").fill(due);
+    await f.getByRole("button", { name: "Plan dose" }).click();
+  }
+
+  test("a dose within 7 days is due this week, a later one is upcoming", async ({ page }) => {
+    const soon = addDays(todayISO(), 3);
+    const later = addDays(todayISO(), 20);
+    await page.goto(URL);
+    await expect(form(page).getByLabel("Due on")).toHaveCount(0);
+
+    await plan(page, "Goat pox", soon);
+    await expect(message(page)).toHaveText(`Goat pox planned for Batch 2 on ${shortDate(soon)}.`);
+    await plan(page, "FMD", later);
+    await expect(message(page)).toHaveText(`FMD planned for Batch 2 on ${shortDate(later)}.`);
+
+    await expect(scheduleRows(page)).toHaveCount(2);
+    await expect(scheduleRows(page).nth(0)).toContainText("Goat pox");
+    await expect(scheduleRows(page).nth(0)).toContainText("Due this week");
+    await expect(scheduleRows(page).nth(1)).toContainText("FMD");
+    await expect(scheduleRows(page).nth(1)).toContainText("Upcoming");
+    await expect(kpi(page, "Due this week")).toContainText("1");
+    await expect(kpi(page, "Due this week")).toContainText("5 goats to vaccinate");
+    await expect(kpi(page, "Next due")).toContainText(shortDate(soon));
+    await expect(kpi(page, "Next due")).toContainText("Batch 2 · Goat pox");
+
+    const db = readFarm();
+    expect(db.goatVaccinations.map((v) => [v.vaccine, v.due, v.given])).toEqual([
+      ["Goat pox", soon, undefined],
+      ["FMD", later, undefined],
+    ]);
+  });
+
+  test("a planned dose can't be due in the past", async ({ page }) => {
+    await page.goto(URL);
+    const f = form(page);
+    await f.locator("label", { hasText: /^Plan$/ }).click();
+    await f.getByLabel("Vaccine").fill("PPR");
+    await f.getByLabel("Due on").evaluate((el: HTMLInputElement) => el.removeAttribute("min"));
+    await f.getByLabel("Due on").fill(addDays(todayISO(), -1));
+    await f.getByRole("button", { name: "Plan dose" }).click();
+    await expect(message(page)).toHaveText("A planned dose must be due today or later. To record one already given, choose “Given”.");
+  });
+
+  test("a planned dose that has passed shows as overdue, first in the list", async ({ page }) => {
+    plant(
+      { vaccine: "Goat pox", due: addDays(todayISO(), 20) },
+      { vaccine: "FMD", due: addDays(todayISO(), -5) },
+    );
+    await page.goto(URL);
+    await expect(kpi(page, "Overdue")).toContainText("1");
+    await expect(kpi(page, "Overdue")).toContainText("Batch 2 · FMD");
+    await expect(scheduleRows(page).nth(0)).toContainText("FMD");
+    await expect(scheduleRows(page).nth(0)).toContainText("Overdue");
+  });
+});
+
+test.describe("Marking a planned dose done", () => {
+  test("Mark done fixes the batch and vaccine and records who got it", async ({ page }) => {
+    const due = addDays(todayISO(), 2);
+    plant({ id: "planned-fmd", vaccine: "FMD", due });
+    await page.goto(URL);
+    await page.getByRole("link", { name: "Mark FMD for Batch 2 as done" }).click();
+    await expect(page).toHaveURL(/do=planned-fmd/);
+
+    const f = page.getByRole("form", { name: "Mark dose done" });
+    await expect(f.getByRole("heading", { name: "Mark dose done" })).toBeVisible();
+    await expect(f).toContainText("FMD for Batch 2");
+    await expect(f.getByLabel("Vaccine")).toHaveCount(0);
+    await expect(f.getByLabel("Batch")).toHaveCount(0);
+
+    await f.getByRole("checkbox", { name: "G001" }).uncheck();
+    await f.getByLabel("Cost (₹)").fill("300");
+    await f.getByRole("button", { name: "Mark done" }).click();
+
+    await expect(page).toHaveURL(/\/goats\/vaccination$/);
+    await expect(page.getByRole("form", { name: "Record vaccination" })).toBeVisible();
+    await expect(scheduleRows(page)).toHaveCount(1);
+    await expect(scheduleRows(page).first()).toContainText("Done");
+    await expect(scheduleRows(page).first()).toContainText("4 of 5");
+    await expect(page.getByRole("link", { name: /^Mark .* as done$/ })).toHaveCount(0);
+
+    const v = readFarm().goatVaccinations.find((x) => x.id === "planned-fmd")!;
+    expect(v.due).toBe(due);
+    expect(v.given).toMatchObject({ date: todayISO(), batchSize: 5, cost: 300 });
+    expect(v.given!.goatIds).toHaveLength(4);
+    expect(readFarm().expenses.find((e) => e.goatVaccinationId === "planned-fmd")).toMatchObject({ amount: 300, description: "FMD — Batch 2, 4 goats" });
+  });
+
+  test("Cancel leaves the planned dose as it was", async ({ page }) => {
+    plant({ id: "planned-ppr", vaccine: "PPR", due: addDays(todayISO(), 4) });
+    await page.goto(`${URL}?do=planned-ppr`);
+    await page.getByRole("link", { name: "Cancel" }).click();
+    await expect(page).toHaveURL(/\/goats\/vaccination$/);
+    await expect(form(page)).toBeVisible();
+    expect(readFarm().goatVaccinations[0]!.given).toBeUndefined();
+  });
+});
+
+test.describe("Filters and deleting", () => {
+  test.beforeEach(() => {
+    plant(
+      { id: "d-over", vaccine: "FMD", due: addDays(todayISO(), -3) },
+      { id: "d-due", vaccine: "Goat pox", due: addDays(todayISO(), 5) },
+      { id: "d-up", vaccine: "Deworming", due: addDays(todayISO(), 40) },
+      { id: "d-done", vaccine: "PPR", given: givenToAll(todayISO(), { cost: 600, expenseId: "e-done" }) },
+    );
+    updateFarm((db) => {
+      db.expenses.push({ id: "e-done", date: todayISO(), category: "Veterinary & medicine", section: "goats", description: "PPR — Batch 2, 5 goats", amount: 600, addedBy: "x", goatVaccinationId: "d-done" });
+    });
+  });
+
+  test("each status filter shows only its doses, with counts", async ({ page }) => {
+    await page.goto(URL);
+    const nav = page.getByRole("navigation", { name: "Filter by status" });
+    await expect(nav.getByRole("link")).toHaveText(["All · 4", "Overdue · 1", "This week · 1", "Upcoming · 1", "Done · 1"]);
+    await expect(nav.getByRole("link", { name: "All · 4" })).toHaveAttribute("aria-current", "page");
+    // Overdue, due, upcoming, then done.
+    await expect(scheduleRows(page).locator("td:nth-child(2) > span > span:first-child")).toHaveText(["FMD", "Goat pox", "Deworming", "PPR"]);
+
+    for (const [link, vaccine, pill, filter] of [
+      ["Overdue · 1", "FMD", "Overdue", "overdue"],
+      ["This week · 1", "Goat pox", "Due this week", "due"],
+      ["Upcoming · 1", "Deworming", "Upcoming", "upcoming"],
+      ["Done · 1", "PPR", "Done", "done"],
+    ] as const) {
+      await nav.getByRole("link", { name: link }).click();
+      await expect(page).toHaveURL(new RegExp(`filter=${filter}`));
+      await expect(nav.getByRole("link", { name: link })).toHaveAttribute("aria-current", "page");
+      await expect(scheduleRows(page)).toHaveCount(1);
+      await expect(scheduleRows(page).first()).toContainText(vaccine);
+      await expect(scheduleRows(page).first()).toContainText(pill);
+    }
+  });
+
+  test("a filter with nothing in it says so", async ({ page }) => {
+    updateFarm((db) => {
+      db.goatVaccinations = db.goatVaccinations.filter((v) => v.id !== "d-over");
+    });
+    await page.goto(`${URL}?filter=overdue`);
+    await expect(schedule(page)).toContainText("Nothing in this list.");
+  });
+
+  test("deleting a dose given also removes its cost from Expenses", async ({ page }) => {
+    await page.goto(`${URL}?filter=done`);
+    const row = scheduleRows(page).first();
+    await row.locator("summary", { hasText: "Delete" }).click();
+    await expect(row.getByText("Delete PPR for Batch 2? Its cost also comes off Expenses.")).toBeVisible();
+    await row.getByRole("button", { name: "Yes, delete it" }).click();
+    await expect(schedule(page)).toContainText("Nothing in this list.");
+    const db = readFarm();
+    expect(db.goatVaccinations.map((v) => v.id).sort()).toEqual(["d-due", "d-over", "d-up"]);
+    expect(db.expenses.some((e) => e.id === "e-done")).toBe(false);
+  });
+
+  test("deleting a planned dose", async ({ page }) => {
+    await page.goto(`${URL}?filter=upcoming`);
+    const row = scheduleRows(page).first();
+    await row.locator("summary", { hasText: "Delete" }).click();
+    await expect(row.getByText("Delete Deworming for Batch 2?")).toBeVisible();
+    await row.getByRole("button", { name: "Yes, delete it" }).click();
+    await expect(schedule(page)).toContainText("Nothing in this list.");
+    expect(readFarm().goatVaccinations.some((v) => v.id === "d-up")).toBe(false);
+  });
+
+  test("a dose whose batch is gone shows as Deleted batch and can't be marked done", async ({ page }) => {
+    updateFarm((db) => {
+      db.goatVaccinations.push({ id: "orphan", batchId: "no-such-batch", vaccine: "Goat pox", due: addDays(todayISO(), 1), createdBy: "x", createdAt: new Date().toISOString() });
+    });
+    await page.goto(`${URL}?filter=due`);
+    const row = scheduleRows(page).filter({ hasText: "Deleted batch" });
+    await expect(row).toHaveCount(1);
+    await expect(row.getByRole("link", { name: /Mark done/ })).toHaveCount(0);
+  });
+});

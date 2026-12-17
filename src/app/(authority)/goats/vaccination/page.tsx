@@ -96,7 +96,7 @@ async function Vaccination({ searchParams }: { searchParams: PageProps<"/goats/v
         </Link>
       </header>
 
-      <section aria-label="Vaccination summary" className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+      <section aria-label="Vaccination summary" className="stat-grid">
         <Kpi
           label="Overdue"
           value={String(overdue.length)}

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { signup } from "@/app/actions/auth";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { AuthShell } from "@/components/auth-shell";
+import { PasswordInput } from "@/components/password-input";
 import { Field } from "@/components/ui";
 import { getCurrentUser, homeFor, ownerExists } from "@/lib/auth";
 
@@ -35,16 +36,20 @@ export default function SignupPage() {
           <input id="name" name="name" className="input" required maxLength={60} autoComplete="name" />
         </Field>
 
-        <Field label="Username or email" htmlFor="username">
+        <Field label="Username" htmlFor="username">
           <input id="username" name="username" className="input" required maxLength={60} autoComplete="username" autoCapitalize="none" spellCheck={false} />
         </Field>
 
+        <Field label="Email (for password reset)" htmlFor="email">
+          <input id="email" name="email" type="email" className="input" required maxLength={120} autoComplete="email" autoCapitalize="none" spellCheck={false} />
+        </Field>
+
         <Field label="Password" htmlFor="password">
-          <input id="password" name="password" type="password" className="input" required minLength={8} autoComplete="new-password" />
+          <PasswordInput id="password" name="password" required minLength={8} autoComplete="new-password" />
         </Field>
 
         <Field label="Confirm password" htmlFor="confirm">
-          <input id="confirm" name="confirm" type="password" className="input" required minLength={8} autoComplete="new-password" />
+          <PasswordInput id="confirm" name="confirm" required minLength={8} autoComplete="new-password" />
         </Field>
 
         <SubmitButton className="btn-primary w-full" pendingText="Creating account…">

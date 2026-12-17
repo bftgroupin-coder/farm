@@ -20,6 +20,17 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## End-to-end tests (Playwright)
+
+```bash
+npx playwright install chromium   # once
+npm run test:e2e                  # all tests, headless
+npm run test:e2e:ui               # watch mode with Playwright's UI
+npx playwright show-report        # the HTML report from the last run
+```
+
+The tests start their own dev server on port 3100 (`e2e/server.mjs`), so they can run while `npm run dev` is running too. That server has a throwaway demo farm in `.e2e/3100/data`, recreated on every run. It never touches MongoDB, `data/farm.json` or Resend, even if they are set up in `.env.local`. Each spec file starts again from the fresh demo farm. Set `E2E_PORT` to use another port.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:

@@ -1,6 +1,7 @@
 import "server-only";
 import type { Collection, IndexDescription } from "mongodb";
 import { getDb } from "./mongo";
+import type { FarmOptions } from "./options";
 import type {
   ActivityLog,
   Cow,
@@ -26,6 +27,8 @@ import type {
 export interface Settings {
   _id: "farm";
   farmName: string;
+  /** Settings page choices (see options.ts). */
+  options?: Partial<FarmOptions>;
 }
 
 /**

@@ -106,7 +106,7 @@ async function ProfitAndLoss({ searchParams }: { searchParams: PageProps<"/profi
 function Kpis({ now, before, scope }: { now: Totals; before: Totals; scope: string }) {
   const change = now.profit - before.profit;
   return (
-    <section aria-label="Summary" className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+    <section aria-label="Summary" className="stat-grid">
       <Tile label="Income" value={rupees(now.income)} sub={scope} />
       <Tile label="Expenses" value={rupees(now.expense)} sub={scope} />
       <Tile

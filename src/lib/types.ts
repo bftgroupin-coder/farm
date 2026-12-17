@@ -1,13 +1,22 @@
+import type { FarmOptions } from "./options";
+
 export type Role = "authority" | "staff";
 
 export interface User {
   id: string;
   username: string;
   name: string;
+  /** The owner's email, where Forgot password sends the reset link (lowercase). */
+  email?: string;
   role: Role;
   passwordHash: string;
   active: boolean;
   createdAt: string;
+  /** Forgot password: SHA-256 of the emailed reset token, and when it expires (ISO). */
+  resetTokenHash?: string;
+  resetExpires?: string;
+  /** When the last reset email was sent (ISO), to stop repeated sends. */
+  resetRequestedAt?: string;
 }
 
 /** The safe subset of a user that pages and client components may see. */
@@ -193,6 +202,7 @@ export interface SupplyRecord {
   recordedBy: string;
 }
 
+/** The starting categories. The owner can change the list on Settings (see options.ts). */
 export const EXPENSE_CATEGORIES = [
   "Feed & fodder",
   "Veterinary & medicine",
@@ -201,7 +211,7 @@ export const EXPENSE_CATEGORIES = [
   "Repairs & maintenance",
   "Other",
 ] as const;
-export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+export type ExpenseCategory = string;
 
 /**
  * Which part of the farm an expense is for, so Profit & Loss can show each
@@ -247,8 +257,9 @@ export interface StaffMember {
 export const PAYMENT_TYPES = ["Advance", "Salary", "Bonus"] as const;
 export type PaymentType = (typeof PAYMENT_TYPES)[number];
 
+/** The starting payment modes. The owner can change the list on Settings. */
 export const PAYMENT_MODES = ["Cash", "UPI", "Bank transfer"] as const;
-export type PaymentMode = (typeof PAYMENT_MODES)[number];
+export type PaymentMode = string;
 
 /** Money paid to a staff member. Counts toward the month of its date. */
 export interface SalaryPayment {
@@ -311,6 +322,8 @@ export interface ActivityLog {
 export interface FarmData {
   version: 1;
   farmName: string;
+  /** Settings page choices; missing ones use DEFAULT_OPTIONS. */
+  options?: Partial<FarmOptions>;
   users: User[];
   cows: Cow[];
   health: HealthRecord[];

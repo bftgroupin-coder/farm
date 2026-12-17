@@ -84,7 +84,7 @@ async function Salary({ searchParams }: { searchParams: PageProps<"/salary">["se
         </div>
       </header>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-4">
+      <div className="stat-grid">
         <Kpi label="Monthly payroll" value={rupees(payrollTotal)} sub={`${rows.length} staff`} />
         <Kpi label="Advances given" value={rupees(advances)} sub="Cut from this month's salary" tone={advances > 0 ? "warn" : undefined} />
         <Kpi label="Salary paid" value={rupees(salaryPaid)} sub={`${fullyPaid} of ${rows.length} staff fully paid`} />

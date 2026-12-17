@@ -100,7 +100,7 @@ async function GoatBatches({ searchParams }: { searchParams: PageProps<"/goats">
         )}
       </header>
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">
+      <div className="stat-grid">
         <Kpi label="Goats bought" value={String(goats.length)} sub={`${batches.length} ${batches.length === 1 ? "batch" : "batches"} · ${rupees(sum(goats.map((g) => g.purchasePrice)))}`} />
         <Kpi label="Goats sold" value={String(sold.length)} sub={`${rupees(sum(sold.map((g) => g.sale!.amount)))} received`} />
         <Kpi label="On farm now" value={String(onFarm.length)} sub={`${round1(sum(onFarm.map((g) => g.purchaseWeight)))} kg when bought`} />

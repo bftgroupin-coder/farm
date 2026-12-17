@@ -77,7 +77,7 @@ async function Dashboard() {
         </div>
       </header>
 
-      <section aria-label="Today at a glance" className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+      <section aria-label="Today at a glance" className="stat-grid">
         <Kpi label="Total cows" value={String(cows.length)} sub={plural([count("Milking"), "milking"], [count("Dry"), "dry"], [count("Heifer"), "heifer", "heifers"])} />
         <Kpi
           label="Milk today"

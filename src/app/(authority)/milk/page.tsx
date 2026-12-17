@@ -88,7 +88,7 @@ async function Milk({ searchParams }: { searchParams: PageProps<"/milk">["search
         </nav>
       </header>
 
-      <section aria-label="Summary" className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+      <section aria-label="Summary" className="stat-grid">
         <Kpi label="Produced" value={litres(s.produced)} sub={range.label} />
         <Kpi label="Supplied" value={litres(s.supplied)} sub={suppliedPct == null ? range.label : `${suppliedPct}% of production`} />
         <Kpi

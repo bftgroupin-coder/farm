@@ -32,9 +32,9 @@ export function CardTitle({ children, action }: { children: ReactNode; action?: 
 
 export function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" | "bad" }) {
   return (
-    <div className="card flex flex-col gap-2 p-5">
+    <div className="card flex min-w-0 flex-col gap-2 p-4 sm:p-5">
       <span className="text-sm font-medium text-muted">{label}</span>
-      <span className={`font-display text-3xl font-semibold ${tone === "warn" ? "text-warn-fg" : tone === "bad" ? "text-bad-fg" : ""}`}>{value}</span>
+      <span className={`font-display text-2xl font-semibold [overflow-wrap:anywhere] sm:text-3xl ${tone === "warn" ? "text-warn-fg" : tone === "bad" ? "text-bad-fg" : ""}`}>{value}</span>
       {sub ? <span className="text-[13px] text-muted">{sub}</span> : null}
     </div>
   );
@@ -114,7 +114,7 @@ export function PageSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading">
       <Skeleton className="h-16 w-64" />
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+      <div className="stat-grid">
         <Skeleton className="h-32" />
         <Skeleton className="h-32" />
         <Skeleton className="h-32" />
