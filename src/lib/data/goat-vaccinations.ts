@@ -27,6 +27,11 @@ interface VaccinationStore {
   add(record: GoatVaccination, extras: Extras): Promise<void>;
   /** Mark a planned dose as given. Refused if it was given or deleted meanwhile. */
   complete(id: string, given: GoatDose, extras: Extras): Promise<GoatVaccination>;
+  /**
+   * Save an edited dose. `expense` replaces (or adds) its linked expense;
+   * `removeExpense` deletes it, when the cost was cleared. Refused if the dose was deleted meanwhile.
+   */
+  update(record: GoatVaccination, changes: { expense?: Expense; removeExpense?: boolean }): Promise<void>;
   /** Delete a dose and its expense. Returns it, or null if already gone. */
   remove(id: string): Promise<GoatVaccination | null>;
   /** Delete every dose of a batch (and their expenses), when the batch is deleted. */
@@ -56,6 +61,19 @@ const local: VaccinationStore = {
       if (next) db.goatVaccinations.push(next);
       if (expense) db.expenses.push(expense);
       return v;
+    });
+  },
+  async update(record, { expense, removeExpense }) {
+    await mutate((db) => {
+      const i = db.goatVaccinations.findIndex((x) => x.id === record.id);
+      if (i < 0) throw new FormError("That dose no longer exists. Reload the page.");
+      db.goatVaccinations[i] = record;
+      if (removeExpense) db.expenses = db.expenses.filter((e) => e.goatVaccinationId !== record.id);
+      if (expense) {
+        const j = db.expenses.findIndex((e) => e.id === expense.id);
+        if (j < 0) db.expenses.push(expense);
+        else db.expenses[j] = expense;
+      }
     });
   },
   async remove(id) {
@@ -108,6 +126,12 @@ const mongo: VaccinationStore = {
     if (expense) await (await collection("expenses")).insertOne({ ...expense });
     return updated;
   },
+  async update(record, { expense, removeExpense }) {
+    const { matchedCount } = await (await collection("goatVaccinations")).replaceOne({ id: record.id }, { ...record });
+    if (!matchedCount) throw new FormError("That dose no longer exists. Reload the page.");
+    if (removeExpense) await (await collection("expenses")).deleteMany({ goatVaccinationId: record.id });
+    if (expense) await (await collection("expenses")).replaceOne({ id: expense.id }, { ...expense }, { upsert: true });
+  },
   async remove(id) {
     const v = await (await collection("goatVaccinations")).findOneAndDelete({ id }, { projection: { _id: 0 } });
     await (await collection("expenses")).deleteMany({ goatVaccinationId: id });
@@ -132,6 +156,7 @@ const store = (): VaccinationStore => (mongoEnabled() ? mongo : local);
 export const listGoatVaccinations = () => store().list();
 export const addGoatVaccination = (record: GoatVaccination, extras: Extras = {}) => store().add(record, extras);
 export const completeGoatVaccination = (id: string, given: GoatDose, extras: Extras = {}) => store().complete(id, given, extras);
+export const updateGoatVaccination = (record: GoatVaccination, changes: { expense?: Expense; removeExpense?: boolean } = {}) => store().update(record, changes);
 export const removeGoatVaccination = (id: string) => store().remove(id);
 export const removeBatchVaccinations = (batchId: string) => store().removeForBatch(batchId);
 export const setGoatVaccinationCost = (id: string, cost: number | undefined) => store().setCost(id, cost);

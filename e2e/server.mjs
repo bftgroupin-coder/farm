@@ -39,6 +39,11 @@ const env = {
   MONGODB_DB: "",
   RESEND_API_KEY: "",
   MAIL_FROM: "",
+  // Bills go to the test data folder, never to the real Cloudinary account.
+  CLOUDINARY_URL: "",
+  CLOUDINARY_CLOUD_NAME: "",
+  CLOUDINARY_API_KEY: "",
+  CLOUDINARY_API_SECRET: "",
 };
 
 const next = path.join(root, "node_modules", "next", "dist", "bin", "next");

@@ -25,6 +25,17 @@ function apply(cow: Cow, changes: Partial<Cow>) {
   }
 }
 
+const RECORD_GONE = "That record no longer exists. Reload the page.";
+
+/** Copy changes onto a record; an undefined value removes the field. */
+function setFields(record: object, changes: object) {
+  const target = record as Record<string, unknown>;
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === undefined) delete target[key];
+    else target[key] = value;
+  }
+}
+
 export const localCowStore: CowStore = {
   async listCows() {
     return (await readDb()).cows;
@@ -88,6 +99,34 @@ export const localCowStore: CowStore = {
     await mutate((db) => {
       findCow(db, record.cowId);
       db.vaccinations.push(record);
+    });
+  },
+
+  async updateHealthRecord(id, changes) {
+    await mutate((db) => {
+      const record = db.health.find((h) => h.id === id);
+      if (!record) throw new FormError(RECORD_GONE);
+      setFields(record, changes);
+    });
+  },
+
+  async removeHealthRecord(id) {
+    await mutate((db) => {
+      db.health = db.health.filter((h) => h.id !== id);
+    });
+  },
+
+  async updateVaccination(id, changes) {
+    await mutate((db) => {
+      const record = db.vaccinations.find((v) => v.id === id);
+      if (!record) throw new FormError(RECORD_GONE);
+      setFields(record, changes);
+    });
+  },
+
+  async removeVaccination(id) {
+    await mutate((db) => {
+      db.vaccinations = db.vaccinations.filter((v) => v.id !== id);
     });
   },
 };

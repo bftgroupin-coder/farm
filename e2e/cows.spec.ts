@@ -171,6 +171,16 @@ test.describe("Herd list", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Edit Kaveri", exact: true })).toBeVisible();
   });
 
+  test("a row's Delete asks first, then removes the cow from the list", async ({ page }) => {
+    await openCows(page);
+    const row = herdRows(page).filter({ hasText: "Kaveri" });
+    await row.getByTitle("Delete Kaveri (C-031)", { exact: true }).click();
+    await expect(row.getByText("Delete Kaveri (C-031) with all her health records and vaccinations?")).toBeVisible();
+    await row.getByRole("button", { name: "Yes, delete Kaveri" }).click();
+    await expect(herdRows(page).filter({ hasText: "Kaveri" })).toHaveCount(0);
+    expect(readFarm().cows.some((c) => c.tag === "C-031")).toBe(false);
+  });
+
   test("old links to a cow (/cows?cow=…) open her page", async ({ page }) => {
     await go(page, `/cows?cow=${cow("C-003").id}`);
     await expect(page).toHaveURL(new RegExp(`/cows/${cow("C-003").id}$`));
@@ -474,6 +484,50 @@ test.describe("Health records and vaccinations", () => {
     await expect(await listRow(page, "Nandini")).toContainText("Vaccine due");
   });
 
+  test("edits and deletes a health record", async ({ page }) => {
+    const id = cow("C-027").id;
+    const record = readFarm().health.find((h) => h.cowId === id && h.title === "Routine check-up")!;
+    await openCow(page, "C-027");
+    await panel(page).getByRole("link", { name: /^Edit Routine check-up/ }).click();
+    const form = page.getByRole("form", { name: "Edit health record" });
+    await expect(form.getByLabel("What happened")).toHaveValue("Routine check-up");
+    await form.getByLabel("What happened").fill("Routine check-up, all fine");
+    await form.getByLabel("Details (optional)").fill("Weight good");
+    await form.getByRole("button", { name: "Save changes" }).click();
+
+    await expect(form).toHaveCount(0);
+    const item = panel(page).getByRole("listitem").filter({ hasText: "Routine check-up, all fine" });
+    await expect(item).toContainText("Weight good");
+    expect(readFarm().health.find((h) => h.id === record.id)).toMatchObject({ title: "Routine check-up, all fine", details: "Weight good", date: record.date });
+
+    await item.locator('summary[title^="Delete"]').click();
+    await item.getByRole("button", { name: "Yes, delete it" }).click();
+    await expect(panel(page).getByRole("listitem").filter({ hasText: "Routine check-up" })).toHaveCount(0);
+    expect(readFarm().health.some((h) => h.id === record.id)).toBe(false);
+  });
+
+  test("edits and deletes a vaccination", async ({ page }) => {
+    const today = todayISO();
+    const id = cow("C-027").id;
+    const hs = readFarm().vaccinations.find((v) => v.cowId === id && v.vaccine.startsWith("HS"))!;
+    await openCow(page, "C-027");
+    await panel(page).getByRole("link", { name: /^Edit HS \(Haemorrhagic Septicaemia\)/ }).click();
+    const form = page.getByRole("form", { name: "Edit vaccination" });
+    await expect(form.getByLabel("Vaccine", { exact: true })).toHaveValue("HS (Haemorrhagic Septicaemia)");
+    await form.getByLabel("Next due (optional)").fill(addDays(today, 2));
+    await form.getByRole("button", { name: "Save changes" }).click();
+
+    await expect(form).toHaveCount(0);
+    const item = panel(page).getByRole("listitem").filter({ hasText: "HS (Haemorrhagic Septicaemia)" });
+    await expect(item).toContainText("Due in 2 days");
+    expect(readFarm().vaccinations.find((v) => v.id === hs.id)).toMatchObject({ date: hs.date, nextDue: addDays(today, 2) });
+
+    await item.locator('summary[title^="Delete"]').click();
+    await item.getByRole("button", { name: "Yes, delete it" }).click();
+    await expect(item).toHaveCount(0);
+    expect(readFarm().vaccinations.some((v) => v.id === hs.id)).toBe(false);
+  });
+
   test("next due must come after the date given", async ({ page }) => {
     const today = todayISO();
     await openCow(page, "C-008", "add=vaccine");
@@ -489,7 +543,7 @@ test.describe("Delete a cow", () => {
   test("deletes the cow with her health records and vaccinations", async ({ page }) => {
     const id = cow("C-036").id;
     await openCow(page, "C-036");
-    await panel(page).getByText("Delete this cow").click();
+    await panel(page).getByTitle("Delete Radha", { exact: true }).click();
     await expect(panel(page)).toContainText("Delete Radha (C-036) with all her health records and vaccinations?");
     await panel(page).getByRole("button", { name: "Yes, delete Radha" }).click();
 
@@ -589,6 +643,34 @@ test.describe("Pregnancy and calf", () => {
     await expect(panel(page).getByRole("status")).toContainText("Calf sold to Local trader for ₹7,000");
     await expect(panel(page)).toContainText("Born on our farm. Calf sold to Local trader.");
     expect(cow("C-036").pregnancies![0]).toMatchObject({ stage: "sold", calf: { sex: "Female", born: today }, sale: { buyer: "Local trader", amount: 7000 } });
+  });
+
+  test("Undo takes a calf step back: sale, then offer, then birth", async ({ page }) => {
+    // Lakshmi's calf is waiting for Ramesh K.: sell it, then undo step by step.
+    await openCow(page, "C-014");
+    await panel(page).getByRole("button", { name: "Sell calf to Ramesh K." }).click();
+    await expect(panel(page).getByRole("status")).toContainText("Calf sold to Ramesh K.");
+    const before = cow("C-014").pregnancies![0]!;
+
+    await panel(page).getByText("Undo calf sale", { exact: true }).click();
+    await panel(page).getByRole("button", { name: "Yes, undo calf sale" }).click();
+    await expect(panel(page).getByRole("button", { name: "Sell calf to Ramesh K." })).toBeVisible();
+    const afterSale = cow("C-014").pregnancies![0]!;
+    expect(afterSale.sale).toBeUndefined();
+    expect(afterSale.stage).toBe(before.offeredOn ? "offered" : "born");
+
+    if (afterSale.stage === "offered") {
+      await panel(page).getByText("Undo offer to seller", { exact: true }).click();
+      await panel(page).getByRole("button", { name: "Yes, undo offer to seller" }).click();
+      await expect(panel(page).getByRole("button", { name: "Mark offered" })).toBeVisible();
+    }
+
+    await panel(page).getByText("Undo calf born", { exact: true }).click();
+    await panel(page).getByRole("button", { name: "Yes, undo calf born" }).click();
+    await expect(page.getByRole("form", { name: "Lakshmi's calf born" })).toBeVisible();
+    const p = cow("C-014").pregnancies![0]!;
+    expect(p.stage).toBe("pregnant");
+    expect(p.calf).toBeUndefined();
   });
 
   test("after a calf is sold, a new pregnancy can be recorded", async ({ page }) => {

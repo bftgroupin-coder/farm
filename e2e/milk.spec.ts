@@ -332,7 +332,7 @@ test.describe("Milk Production: deleting entries", () => {
     await page.goto(`/milk?day=${today}`);
     const entries = page.getByRole("region", { name: `Entries on ${shortDate(today)}` });
     const item = entries.getByRole("listitem").filter({ hasText: `Morning milking · ${L(morning.litres)}` });
-    await item.getByText("Delete", { exact: true }).click();
+    await item.locator('summary[title^="Delete"]').click();
     await expect(item).toContainText("Delete this milking?");
     await item.getByRole("button", { name: "Yes, delete it" }).click();
 
@@ -356,7 +356,7 @@ test.describe("Milk Production: deleting entries", () => {
     const entries = page.getByRole("region", { name: `Entries on ${shortDate(today)}` });
     const item = entries.getByRole("listitem").filter({ hasText: "Supply to Dairy collection centre" });
     await expect(item).toContainText(`${R(supply.litres * supply.rate)} at ₹${supply.rate} / L`);
-    await item.getByText("Delete", { exact: true }).click();
+    await item.locator('summary[title^="Delete"]').click();
     await expect(item).toContainText("Its income also comes off Profit & Loss.");
     await item.getByRole("button", { name: "Yes, delete it" }).click();
 

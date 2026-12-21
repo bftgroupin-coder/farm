@@ -288,7 +288,7 @@ test.describe("Expenses: adding", () => {
     expect(readFileSync(path.join(UPLOADS, saved.bill!.file)).equals(PNG)).toBe(true);
 
     const link = page.getByRole("link", { name: "Bill for Mineral mixture (opens in a new tab)", exact: true });
-    await expect(page.getByRole("link", { name: "View bill for Mineral mixture (opens in a new tab)" })).toHaveAttribute("href", `/expenses/bill/${saved.id}`);
+    await expect(page.getByRole("link", { name: "View Mineral mixture" })).toHaveAttribute("href", `/expenses/${saved.id}`);
     await expect(link).toHaveText("Attached");
     await expect(link).toHaveAttribute("href", `/expenses/bill/${saved.id}`);
     await expect(link).toHaveAttribute("target", "_blank");
@@ -332,13 +332,24 @@ test.describe("Expenses: adding", () => {
 
   test("refuses a bill over 5 MB", async ({ page }) => {
     await page.goto("/expenses");
-    await fillExpense(page, { amount: "100", description: "Huge photo" });
-    const big = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024 + 1024)]);
-    await page.getByLabel("Bill / receipt").setInputFiles({ name: "huge.png", mimeType: "image/png", buffer: big });
+    await fillExpense(page, { amount: "100", description: "Huge bill" });
+    // A PDF goes up as it is (only photos are shrunk first).
+    const big = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(5 * 1024 * 1024 + 1024)]);
+    await page.getByLabel("Bill / receipt").setInputFiles({ name: "huge.pdf", mimeType: "application/pdf", buffer: big });
     await page.getByRole("button", { name: "Save expense" }).click();
     await expect(formMessage(page)).toHaveText("Bill file is too large (max 5 MB).");
-    expect(byDescription("Huge photo")).toBeUndefined();
+    expect(byDescription("Huge bill")).toBeUndefined();
     expect(existsSync(UPLOADS) ? readFarm().expenses.filter((e) => e.bill).length : 0).toBe(0);
+  });
+
+  test("a big phone photo is shrunk to a JPEG before it goes up", async ({ page }) => {
+    await page.goto("/expenses");
+    await fillExpense(page, { amount: "100", description: "Big photo" });
+    const big = Buffer.concat([PNG, Buffer.alloc(6 * 1024 * 1024)]);
+    await page.getByLabel("Bill / receipt").setInputFiles({ name: "IMG_2041.png", mimeType: "image/png", buffer: big });
+    await page.getByRole("button", { name: "Save expense" }).click();
+    await expect(formMessage(page)).toHaveText("Expense of ₹100 saved.");
+    await expect.poll(() => byDescription("Big photo")?.bill).toMatchObject({ name: "IMG_2041.jpg", type: "image/jpeg" });
   });
 
   test("the file picker only offers photos and PDFs", async ({ page }) => {
@@ -406,13 +417,41 @@ test.describe("Expenses: editing and deleting", () => {
     await expect(addForm(page)).toBeVisible();
   });
 
-  test("clicking anywhere on a row opens it for editing", async ({ page }) => {
+  test("clicking anywhere on a row opens the expense's own page", async ({ page }) => {
     const e = target();
     await page.goto("/expenses");
     await page.waitForLoadState("networkidle");
     await row(page, "Milking machine service").getByRole("cell", { name: "Milking machine service", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/expenses\\?edit=${e.id}$`));
+    await expect(page).toHaveURL(new RegExp(`/expenses/${e.id}$`));
+    await expect(page.getByRole("heading", { level: 1, name: "Milking machine service", exact: true })).toBeVisible();
+  });
+
+  test("View shows every detail, and Edit on that page opens the form", async ({ page }) => {
+    const e = target();
+    await page.goto("/expenses");
+    await page.waitForLoadState("networkidle");
+    await page.getByRole("link", { name: "View Milking machine service" }).click();
+    await expect(page).toHaveURL(new RegExp(`/expenses/${e.id}$`));
+    const details = page.getByRole("region", { name: "Details" });
+    for (const text of ["₹2,000", "Repairs & maintenance", "Milk", "Added by", "Entered on"]) await expect(details).toContainText(text);
+    await expect(page.getByRole("region", { name: "Bill" })).toContainText(e.bill ? "Attached" : "Pending");
+
+    await page.getByRole("link", { name: "Edit Milking machine service" }).click();
+    await expect(page).toHaveURL(new RegExp(`/expenses\\?month=${e.date.slice(0, 7)}&edit=${e.id}$`));
     await expect(editForm(page)).toBeVisible();
+  });
+
+  test("an expense's page shows its bill photo", async ({ page }) => {
+    await page.goto("/expenses");
+    await fillExpense(page, { amount: "300", description: "Photo bill" });
+    await page.getByLabel("Bill / receipt").setInputFiles({ name: "r.png", mimeType: "image/png", buffer: PNG });
+    await page.getByRole("button", { name: "Save expense" }).click();
+    await expect(formMessage(page)).toHaveText("Expense of ₹300 saved.");
+    const saved = byDescription("Photo bill")!;
+    await page.goto(`/expenses/${saved.id}`);
+    const img = page.getByRole("img", { name: "Bill for Photo bill" });
+    await expect(img).toHaveAttribute("src", `/expenses/bill/${saved.id}`);
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBe(1);
   });
 
   test("Update expense saves the changes and goes back to the list", async ({ page }) => {
@@ -483,7 +522,7 @@ test.describe("Expenses: editing and deleting", () => {
     const spentBefore = sum(monthExpenses(thisMonth()).map((x) => x.amount));
 
     await page.goto(`/expenses?edit=${e.id}`);
-    await page.getByText("Delete this expense").click();
+    await page.getByTitle("Delete this expense", { exact: true }).click();
     await expect(page.getByText(`Delete “Milking machine service” (${R(e.amount)}) and its bill? It also comes off Profit & Loss.`)).toBeVisible();
     await page.getByRole("button", { name: "Yes, delete it" }).click();
 
@@ -500,7 +539,7 @@ test.describe("Expenses: editing and deleting", () => {
     await page.goto(`/expenses?month=${last}`);
     await page.getByRole("link", { name: `Edit ${e.description}` }).click();
     await expect(page).toHaveURL(new RegExp(`/expenses\\?month=${last}&edit=${e.id}$`));
-    await page.getByText("Delete this expense").click();
+    await page.getByTitle("Delete this expense", { exact: true }).click();
     await page.getByRole("button", { name: "Yes, delete it" }).click();
     await expect(page).toHaveURL(new RegExp(`/expenses\\?month=${last}$`));
     expect(readFarm().expenses.find((x) => x.id === e.id)).toBeUndefined();

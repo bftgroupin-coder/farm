@@ -6,7 +6,7 @@ import { formatDate } from "@/lib/dates";
 import { rupees } from "@/lib/format";
 import { PAYMENT_MODES, PAYMENT_TYPES, type ActionState, type PaymentType, type SalaryPayment } from "@/lib/types";
 import { SubmitButton } from "./action-form";
-import { PencilIcon, Pill, RowActions, type PillTone } from "./ui";
+import { ICON_BUTTON, PencilIcon, Pill, RowActions, type PillTone } from "./ui";
 
 const TYPE_TONE: Record<PaymentType, PillTone> = { Salary: "ok", Advance: "warn", Bonus: "info" };
 const OWN_CLICK = "a, button, input, select, textarea, label, summary, details, form";
@@ -45,10 +45,10 @@ export function PaymentRows({ payments, names, today }: { payments: SalaryPaymen
                 onClick={() => toggle(p.id)}
                 aria-expanded={open}
                 aria-label={`Edit ${p.type.toLowerCase()} of ${rupees(p.amount)} to ${who} on ${formatDate(p.date)}`}
-                className="btn-secondary btn-sm gap-1.5 text-brand"
+                title="Edit"
+                className={`${ICON_BUTTON} text-brand`}
               >
                 <PencilIcon />
-                Edit
               </button>
               <form action={deleteSalaryPayment}>
                 <input type="hidden" name="id" value={p.id} />

@@ -135,37 +135,92 @@ export async function removeCow(fd: FormData) {
   redirect("/cows");
 }
 
-export async function addHealthRecord(_prev: ActionState, fd: FormData): Promise<ActionState> {
+/** Add a health record, or correct one when the form carries its `recordId`. */
+export async function saveHealthRecord(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireAuthority();
-  return run(async () => {
-    await cows.addHealthRecord({
-      id: randomUUID(),
-      cowId: text(fd, "cowId", { required: true }),
-      date: date(fd, "date", { required: true })!,
-      title: text(fd, "title", { required: true, max: 120 }),
-      ...withOptional("details", optionalText(fd, "details")),
-      createdBy: user.id,
-    });
+  const cowId = text(fd, "cowId", { required: true });
+  const recordId = String(fd.get("recordId") ?? "");
+  const result = await run(async () => {
+    const day = date(fd, "date", { required: true })!;
+    if (day > todayISO()) throw new FormError("The date can't be in the future.");
+    const fields = { date: day, title: text(fd, "title", { required: true, max: 120 }), details: optionalText(fd, "details") };
+    if (recordId) {
+      await cows.updateHealthRecord(recordId, fields);
+      return "Health record updated.";
+    }
+    await cows.addHealthRecord({ id: randomUUID(), cowId, date: fields.date, title: fields.title, ...withOptional("details", fields.details), createdBy: user.id });
     return "Health record added.";
   });
+  // Close the edit form once the change is saved.
+  if (result.ok && recordId) redirect(`/cows/${cowId}`);
+  return result;
 }
 
-export async function addVaccination(_prev: ActionState, fd: FormData): Promise<ActionState> {
+export async function deleteHealthRecord(fd: FormData) {
+  await requireAuthority();
+  await cows.removeHealthRecord(String(fd.get("recordId") ?? ""));
+  revalidatePath("/", "layout");
+}
+
+/** Log a vaccination, or correct one when the form carries its `recordId`. */
+export async function saveVaccination(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireAuthority();
-  return run(async () => {
+  const cowId = text(fd, "cowId", { required: true });
+  const recordId = String(fd.get("recordId") ?? "");
+  const result = await run(async () => {
     const given = date(fd, "date", { required: true })!;
+    if (given > todayISO()) throw new FormError("The date given can't be in the future.");
     const nextDue = date(fd, "nextDue");
     if (nextDue && nextDue <= given) throw new FormError("Next due date must be after the date given.");
-    await cows.addVaccination({
-      id: randomUUID(),
-      cowId: text(fd, "cowId", { required: true }),
-      date: given,
-      vaccine: text(fd, "vaccine", { required: true, max: 80 }),
-      ...withOptional("nextDue", nextDue),
-      createdBy: user.id,
-    });
+    const vaccine = text(fd, "vaccine", { required: true, max: 80 });
+    if (recordId) {
+      await cows.updateVaccination(recordId, { date: given, vaccine, nextDue });
+      return "Vaccination updated.";
+    }
+    await cows.addVaccination({ id: randomUUID(), cowId, date: given, vaccine, ...withOptional("nextDue", nextDue), createdBy: user.id });
     return "Vaccination logged.";
   });
+  if (result.ok && recordId) redirect(`/cows/${cowId}`);
+  return result;
+}
+
+export async function deleteVaccination(fd: FormData) {
+  await requireAuthority();
+  await cows.removeVaccination(String(fd.get("recordId") ?? ""));
+  revalidatePath("/", "layout");
+}
+
+/**
+ * Take the current calf back one step, for a step recorded by mistake:
+ * sold → born (or offered), offered → born, born → pregnant.
+ */
+export async function undoCalfStep(fd: FormData) {
+  await requireAuthority();
+  await cows.editCow(String(fd.get("cowId") ?? ""), (cow) => {
+    const current = currentPregnancy(cow);
+    if (!current || current.stage === "pregnant") return {};
+    const p: Pregnancy = { ...current };
+    if (p.stage === "sold") {
+      delete p.sale;
+      p.stage = p.offeredOn ? "offered" : "born";
+    } else if (p.stage === "offered") {
+      delete p.offeredOn;
+      p.stage = "born";
+    } else {
+      // Not born after all: last calving goes back to the previous calf, if any.
+      const born = p.calf?.born;
+      delete p.calf;
+      p.stage = "pregnant";
+      const pregnancies = [...cow.pregnancies!.slice(0, -1), p];
+      if (born && cow.lastCalving === born) {
+        const earlier = pregnancies.map((x) => x.calf?.born).filter((d): d is string => !!d).sort().at(-1);
+        return { pregnancies, lastCalving: earlier };
+      }
+      return { pregnancies };
+    }
+    return { pregnancies: [...cow.pregnancies!.slice(0, -1), p] };
+  });
+  revalidatePath("/", "layout");
 }
 
 /** The "Cow details" fields shared by the add and edit forms. */

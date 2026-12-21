@@ -6,13 +6,14 @@ import { Suspense } from "react";
 import { deleteGoatVaccination } from "@/app/actions/goat-vaccinations";
 import { SubmitButton } from "@/components/action-form";
 import { ClickableRow } from "@/components/row-link";
-import { Card, Kpi, PageSkeleton, Pill, type PillTone } from "@/components/ui";
+import { GoatTags } from "@/components/goat-tags";
+import { Card, CheckIcon, DeleteSummary, Kpi, PageSkeleton, Pill, RowAction, type PillTone } from "@/components/ui";
 import { requireAuthority } from "@/lib/auth";
 import { listGoatVaccinations } from "@/lib/data/goat-vaccinations";
 import { listBatches, listGoats } from "@/lib/data/goats";
 import { formatDate, todayISO } from "@/lib/dates";
 import { rupees } from "@/lib/format";
-import { VACCINE_STATUS_LABEL, VACCINE_STATUSES, vaccineDate, vaccineStatus, type VaccineStatus } from "@/lib/goat-vaccination";
+import { goatLists, VACCINE_STATUS_LABEL, VACCINE_STATUSES, vaccineDate, vaccineStatus, type VaccineStatus } from "@/lib/goat-vaccination";
 import type { GoatBatch, GoatVaccination } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Goat Vaccination" };
@@ -37,6 +38,10 @@ interface Row {
   status: VaccineStatus;
   /** Goats on the farm in the batch now (for planned doses). */
   onFarm: number;
+  /** Tags of the goats given the dose. */
+  vaccinated: string[];
+  /** Tags of the goats not given it: those in the batch that day left out, or, for a planned dose, every goat still to do. */
+  notVaccinated: string[];
 }
 
 async function Vaccination({ searchParams }: { searchParams: PageProps<"/goats/vaccination">["searchParams"] }) {
@@ -49,7 +54,7 @@ async function Vaccination({ searchParams }: { searchParams: PageProps<"/goats/v
 
   const onFarm = (batchId: string) => goats.filter((g) => g.batchId === batchId && !g.sale).length;
   const all: Row[] = vaccinations
-    .map((v) => ({ v, batch: batches.find((b) => b.id === v.batchId), status: vaccineStatus(v, today), onFarm: onFarm(v.batchId) }))
+    .map((v) => ({ v, batch: batches.find((b) => b.id === v.batchId), status: vaccineStatus(v, today), onFarm: onFarm(v.batchId), ...goatLists(v, goats) }))
     // Open doses soonest first; done ones newest first.
     .sort((a, b) => RANK[a.status] - RANK[b.status] || (a.status === "done" ? -1 : 1) * vaccineDate(a.v).localeCompare(vaccineDate(b.v)));
 
@@ -144,13 +149,15 @@ async function Vaccination({ searchParams }: { searchParams: PageProps<"/goats/v
         </div>
         {rows.length ? (
           <div className="relative overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse text-sm">
+            <table className="w-full min-w-[1040px] border-collapse text-sm">
               <thead>
                 <tr className="bg-subtle">
                   <th scope="col" className="th">Batch</th>
                   <th scope="col" className="th">Vaccine</th>
                   <th scope="col" className="th">Date</th>
                   <th scope="col" className="th">Goats</th>
+                  <th scope="col" className="th">Vaccinated</th>
+                  <th scope="col" className="th">Not vaccinated</th>
                   <th scope="col" className="th">Status</th>
                   <th scope="col" className="th">
                     <span className="sr-only">Actions</span>
@@ -178,6 +185,7 @@ function ScheduleRow({ row: r, name, today, doHref }: { row: Row; name: string; 
   const g = r.v.given;
   const sub = [g?.by, g?.cost ? rupees(g.cost) : null].filter(Boolean).join(" · ");
   const when = g ? `Given ${longDate(g.date, today)}` : `Due ${longDate(r.v.due!, today)}`;
+  const viewHref = `/goats/vaccination/${r.v.id}`;
   const rowClass = "border-t border-line-soft align-top";
   const cells = (
     <>
@@ -191,17 +199,33 @@ function ScheduleRow({ row: r, name, today, doHref }: { row: Row; name: string; 
       <td className="td whitespace-nowrap text-muted">{when}</td>
       <td className="td whitespace-nowrap tabular-nums">{g ? `${g.goatIds.length} of ${g.batchSize}` : plural(r.onFarm, "goat")}</td>
       <td className="td">
+        <GoatTags label="Vaccinated" tags={r.vaccinated} tone="bg-ok-bg text-ok-fg" empty={g ? "None" : "Not given yet"} />
+      </td>
+      <td className="td">
+        {g ? (
+          <GoatTags label="Not vaccinated" tags={r.notVaccinated} tone="bg-bad-bg text-bad-fg" empty="None, all done" />
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <span className="text-xs font-semibold text-muted">To vaccinate</span>
+            <GoatTags label="To vaccinate" tags={r.notVaccinated} tone="bg-track text-ink" empty="No goats on farm" />
+          </div>
+        )}
+      </td>
+      <td className="td">
         <Pill tone={STATUS_TONE[r.status]}>{VACCINE_STATUS_LABEL[r.status]}</Pill>
       </td>
       <td className="px-4 py-2 text-right">
-        <div className="flex flex-col items-end gap-1.5">
+        <div className="flex flex-wrap items-start justify-end gap-2">
           {!g && r.batch ? (
-            <Link href={doHref} aria-label={`Mark ${r.v.vaccine} for ${name} as done`} className="btn-secondary btn-sm whitespace-nowrap">
+            <Link href={doHref} aria-label={`Mark ${r.v.vaccine} for ${name} as done`} className="btn-secondary btn-sm gap-1.5 whitespace-nowrap text-brand">
+              <CheckIcon />
               Mark done
             </Link>
           ) : null}
-          <details className="text-[13px]">
-            <summary className="cursor-pointer text-muted hover:text-ink">Delete</summary>
+          <RowAction kind="view" href={viewHref} label={`View ${r.v.vaccine} for ${name}`} scroll />
+          {r.batch ? <RowAction kind="edit" href={`/goats/vaccination/${r.v.id}/edit`} label={`Edit ${r.v.vaccine} for ${name}`} scroll /> : null}
+          <details className="flex flex-col items-end text-[13px]">
+            <DeleteSummary label={`Delete ${r.v.vaccine} for ${name}`} />
             <form action={deleteGoatVaccination} className="mt-2 flex w-56 flex-col items-end gap-2 text-left">
               <input type="hidden" name="id" value={r.v.id} />
               <span className="text-muted">
@@ -216,13 +240,11 @@ function ScheduleRow({ row: r, name, today, doHref }: { row: Row; name: string; 
       </td>
     </>
   );
-  // A planned dose opens its Mark done page; a given one has nothing to open.
-  return !g && r.batch ? (
-    <ClickableRow href={doHref} scroll className={rowClass}>
+  // A planned dose opens its Mark done page; a given one (or one whose batch is gone) opens its own page.
+  return (
+    <ClickableRow href={!g && r.batch ? doHref : viewHref} scroll className={rowClass}>
       {cells}
     </ClickableRow>
-  ) : (
-    <tr className={rowClass}>{cells}</tr>
   );
 }
 

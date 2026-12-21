@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { startTransition, useActionState, useMemo, useState, type FormEvent } from "react";
-import { saveGoatVaccination } from "@/app/actions/goat-vaccinations";
+import { editGoatVaccination, saveGoatVaccination } from "@/app/actions/goat-vaccinations";
 
 export interface FormBatch {
   id: string;
@@ -17,12 +17,24 @@ export interface PlannedDose {
   dueText: string;
 }
 
+/** A dose to edit, as saved. */
+export interface EditDose {
+  id: string;
+  batchId: string;
+  vaccine: string;
+  /** Set on a planned dose. */
+  due?: string;
+  /** Set on a given dose. */
+  given?: { date: string; goatIds: string[]; by: string; cost: number | null };
+}
+
 type Mode = "given" | "plan";
 
 /**
  * Record a dose given to a batch (tick the goats that got it; all are ticked
  * to start), or plan one for later. With `planned`, it marks that planned
- * dose as given: batch and vaccine are fixed.
+ * dose as given: batch and vaccine are fixed. With `edit`, it changes a saved
+ * dose: the batch is fixed, and a given dose keeps its goats ticked as saved.
  */
 export function GoatVaccinationForm({
   today,
@@ -30,6 +42,7 @@ export function GoatVaccinationForm({
   vaccines,
   givers,
   planned,
+  edit,
   asPage = false,
 }: {
   today: string;
@@ -40,16 +53,21 @@ export function GoatVaccinationForm({
   /** Vets and staff to suggest for "Given by". */
   givers: string[];
   planned?: PlannedDose;
+  edit?: EditDose;
   /** The form is the whole page: its title is the page heading. */
   asPage?: boolean;
 }) {
-  const [mode, setMode] = useState<Mode>("given");
-  const [batchId, setBatchId] = useState(planned?.batchId ?? batches[0]?.id ?? "");
-  const [day, setDay] = useState(today);
-  // Goats left out (sick, pregnant…). Everyone else is ticked.
-  const [leftOut, setLeftOut] = useState<Set<string>>(() => new Set());
+  const [mode, setMode] = useState<Mode>(edit && !edit.given ? "plan" : "given");
+  const [batchId, setBatchId] = useState(edit?.batchId ?? planned?.batchId ?? batches[0]?.id ?? "");
+  const [day, setDay] = useState(edit?.given?.date ?? today);
+  // Goats left out (sick, pregnant…). Everyone else is ticked. Editing: those not given the dose.
+  const [leftOut, setLeftOut] = useState<Set<string>>(() => {
+    if (!edit?.given) return new Set();
+    const given = new Set(edit.given.goatIds);
+    return new Set((batches.find((b) => b.id === edit.batchId)?.goats ?? []).filter((g) => !given.has(g.id)).map((g) => g.id));
+  });
   // Once saved, the action goes back to the schedule with its message.
-  const [state, formAction, pending] = useActionState(saveGoatVaccination, {});
+  const [state, formAction, pending] = useActionState(edit ? editGoatVaccination : saveGoatVaccination, {});
 
   const batch = batches.find((b) => b.id === batchId);
   // Goats in the batch on the date given; a goat sold that day still counts.
@@ -77,7 +95,7 @@ export function GoatVaccinationForm({
   const Title = asPage ? "h1" : "h2";
   const titleClass = asPage ? "text-3xl font-semibold sm:text-[34px]" : "text-xl font-semibold";
 
-  if (!batches.length && !planned) {
+  if (!batches.length && !planned && !edit) {
     return (
       <div className="flex flex-col gap-3">
         <Title className={titleClass}>Record vaccination</Title>
@@ -89,12 +107,13 @@ export function GoatVaccinationForm({
   }
 
   const giving = planned || mode === "given";
+  const heading = edit ? (edit.given ? "Edit vaccination" : "Edit planned dose") : planned ? "Mark dose done" : "Record vaccination";
 
   return (
-    <form onSubmit={submit} aria-label={planned ? "Mark dose done" : "Record vaccination"} className="flex flex-col gap-3.5">
+    <form onSubmit={submit} aria-label={heading} className="flex flex-col gap-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <Title className={titleClass}>{planned ? "Mark dose done" : "Record vaccination"}</Title>
-        {planned ? (
+        <Title className={titleClass}>{heading}</Title>
+        {planned || edit ? (
           <Link href="/goats/vaccination" className="text-sm">
             Cancel
           </Link>
@@ -113,7 +132,22 @@ export function GoatVaccinationForm({
         )}
       </div>
 
-      {planned ? (
+      {edit ? (
+        <>
+          <input type="hidden" name="editId" value={edit.id} />
+          <p className="rounded-xl bg-subtle px-4 py-3 text-sm">
+            Batch: <span className="font-semibold">{batch?.name ?? "this batch"}</span>
+          </p>
+          <Field label="Vaccine" htmlFor="v-vaccine">
+            <input id="v-vaccine" name="vaccine" list="v-vaccines" required maxLength={80} defaultValue={edit.vaccine} autoComplete="off" className="input" />
+            <datalist id="v-vaccines">
+              {vaccines.map((v) => (
+                <option key={v} value={v} />
+              ))}
+            </datalist>
+          </Field>
+        </>
+      ) : planned ? (
         <>
           <input type="hidden" name="plannedId" value={planned.id} />
           <p className="rounded-xl bg-subtle px-4 py-3 text-sm">
@@ -206,7 +240,7 @@ export function GoatVaccinationForm({
 
           <div className="grid grid-cols-2 gap-3">
             <Field label="Given by" htmlFor="v-by">
-              <input id="v-by" name="by" list="v-givers" maxLength={80} placeholder="Vet or staff" autoComplete="off" className="input" />
+              <input id="v-by" name="by" list="v-givers" maxLength={80} placeholder="Vet or staff" autoComplete="off" defaultValue={edit?.given?.by} className="input" />
               <datalist id="v-givers">
                 {givers.map((g) => (
                   <option key={g} value={g} />
@@ -214,17 +248,23 @@ export function GoatVaccinationForm({
               </datalist>
             </Field>
             <Field label="Cost (₹)" htmlFor="v-cost">
-              <input id="v-cost" name="cost" type="number" min={1} step="any" inputMode="decimal" placeholder="0" className="input" />
+              <input id="v-cost" name="cost" type="number" min={1} step="any" inputMode="decimal" placeholder="0" defaultValue={edit?.given?.cost ?? undefined} className="input" />
             </Field>
           </div>
-          <Field label="Next dose due (optional)" htmlFor="v-next">
-            <input id="v-next" name="nextDue" type="date" min={day} className="input" />
-          </Field>
-          <p className="-mt-1.5 text-xs text-muted">A cost is added to Expenses as Veterinary &amp; medicine for Goats. A next dose date adds it to the schedule.</p>
+          {edit ? (
+            <p className="-mt-1.5 text-xs text-muted">The cost is kept in step with its Veterinary &amp; medicine expense. Clear it to take it off Expenses.</p>
+          ) : (
+            <>
+              <Field label="Next dose due (optional)" htmlFor="v-next">
+                <input id="v-next" name="nextDue" type="date" min={day} className="input" />
+              </Field>
+              <p className="-mt-1.5 text-xs text-muted">A cost is added to Expenses as Veterinary &amp; medicine for Goats. A next dose date adds it to the schedule.</p>
+            </>
+          )}
         </>
       ) : (
         <Field label="Due on" htmlFor="v-due">
-          <input id="v-due" name="due" type="date" required min={today} defaultValue={today} className="input" />
+          <input id="v-due" name="due" type="date" required min={edit ? undefined : today} defaultValue={edit?.due ?? today} className="input" />
         </Field>
       )}
 
@@ -235,7 +275,7 @@ export function GoatVaccinationForm({
       </p>
 
       <button type="submit" disabled={pending || (giving && ticked.length === 0)} className="btn-primary min-h-12">
-        {pending ? "Saving…" : planned ? "Mark done" : mode === "plan" ? "Plan dose" : "Save vaccination"}
+        {pending ? "Saving…" : edit ? "Save changes" : planned ? "Mark done" : mode === "plan" ? "Plan dose" : "Save vaccination"}
       </button>
     </form>
   );

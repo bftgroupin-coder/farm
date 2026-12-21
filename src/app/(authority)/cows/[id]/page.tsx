@@ -4,9 +4,9 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { CalfSection } from "@/components/calf-section";
-import { DeleteCow, HealthRecordForm, PriceForm, VaccinationForm } from "@/components/cow-forms";
+import { DeleteCow, HealthRecordForm, PriceForm, RecordActions, VaccinationForm } from "@/components/cow-forms";
 import { BackToHerd, milkText } from "@/components/cow-page";
-import { Card, PageSkeleton, PencilIcon, StatusPill } from "@/components/ui";
+import { Card, ICON_BUTTON, PageSkeleton, PencilIcon, StatusPill } from "@/components/ui";
 import { requireAuthority } from "@/lib/auth";
 import { getCow, listHealthRecords, listVaccinations } from "@/lib/data/cows";
 import { ageFrom, daysBetween, formatDate, todayISO } from "@/lib/dates";
@@ -41,6 +41,11 @@ async function CowDetails({ params, searchParams }: Pick<PageProps<"/cows/[id]">
   const vaccinations = allVaccinations.filter((v) => v.cowId === cow.id);
   const open = query.add === "health" || query.add === "vaccine" ? query.add : null;
   const self = `/cows/${cow.id}`;
+  // ?edit=health:<id> or ?edit=vaccine:<id> opens that record's edit form.
+  const [editKind, editId] = typeof query.edit === "string" ? query.edit.split(":") : [];
+  const editingHealth = editKind === "health" ? health.find((h) => h.id === editId) : undefined;
+  const editingVaccine = editKind === "vaccine" ? vaccinations.find((v) => v.id === editId) : undefined;
+  const editHref = (kind: "health" | "vaccine", id: string) => `${self}?edit=${kind}:${id}`;
 
   // Latest dose of each vaccine, newest first (vaccinations arrive newest first).
   const latest = new Map<string, Vaccination>();
@@ -50,6 +55,7 @@ async function CowDetails({ params, searchParams }: Pick<PageProps<"/cows/[id]">
     return {
       id: v.id,
       name: v.vaccine,
+      given: formatDate(v.date),
       when: soon ? capitalise(dueLabel(v.nextDue!, today)) : `Done · ${formatDate(v.date, { day: "2-digit", month: "short", year: "numeric" })}`,
       soon,
     };
@@ -69,9 +75,8 @@ async function CowDetails({ params, searchParams }: Pick<PageProps<"/cows/[id]">
             <StatusPill status={status} />
           </div>
         </div>
-        <Link href={`${self}/edit`} aria-label={`Edit ${cow.name}`} className="btn-primary gap-2">
+        <Link href={`${self}/edit`} aria-label={`Edit ${cow.name}`} title="Edit" className={`${ICON_BUTTON} text-brand`}>
           <PencilIcon />
-          Edit
         </Link>
       </header>
 
@@ -102,9 +107,12 @@ async function CowDetails({ params, searchParams }: Pick<PageProps<"/cows/[id]">
             {vaccines.length ? (
               <ul>
                 {vaccines.map((v) => (
-                  <li key={v.id} className="flex justify-between gap-3 border-b border-line-soft py-2.5 text-sm">
-                    <span>{v.name}</span>
-                    <span className={`shrink-0 whitespace-nowrap ${v.soon ? "font-semibold text-info-fg" : "text-muted"}`}>{v.when}</span>
+                  <li key={v.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line-soft py-2.5 text-sm">
+                    <span className="flex min-w-0 flex-col">
+                      <span>{v.name}</span>
+                      <span className={`text-[13px] ${v.soon ? "font-semibold text-info-fg" : "text-muted"}`}>{v.when}</span>
+                    </span>
+                    <RecordActions kind="vaccine" id={v.id} name={`${v.name} given ${v.given}`} editHref={editHref("vaccine", v.id)} />
                   </li>
                 ))}
               </ul>
@@ -120,12 +128,15 @@ async function CowDetails({ params, searchParams }: Pick<PageProps<"/cows/[id]">
             {health.length ? (
               <ul className="flex flex-col gap-2.5">
                 {health.map((h) => (
-                  <li key={h.id} className="flex flex-col gap-0.5 rounded-[10px] bg-subtle px-3 py-2.5 text-sm">
-                    <span className="font-semibold">{h.title}</span>
-                    <span className="text-[13px] text-muted">
-                      {formatDate(h.date)}
-                      {h.details ? ` · ${h.details}` : ""}
+                  <li key={h.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[10px] bg-subtle px-3 py-2.5 text-sm">
+                    <span className="flex min-w-0 flex-col gap-0.5">
+                      <span className="font-semibold">{h.title}</span>
+                      <span className="text-[13px] text-muted">
+                        {formatDate(h.date)}
+                        {h.details ? ` · ${h.details}` : ""}
+                      </span>
                     </span>
+                    <RecordActions kind="health" id={h.id} name={`${h.title} on ${formatDate(h.date)}`} editHref={editHref("health", h.id)} />
                   </li>
                 ))}
               </ul>
@@ -143,6 +154,17 @@ async function CowDetails({ params, searchParams }: Pick<PageProps<"/cows/[id]">
             </Link>
           </div>
 
+          {editingHealth ? <HealthRecordForm key={editingHealth.id} cow={cow} today={today} closeHref={self} record={editingHealth} /> : null}
+          {editingVaccine ? (
+            <VaccinationForm
+              key={editingVaccine.id}
+              cow={cow}
+              today={today}
+              vaccines={[...new Set(allVaccinations.map((v) => v.vaccine))]}
+              closeHref={self}
+              record={editingVaccine}
+            />
+          ) : null}
           {open === "health" ? <HealthRecordForm cow={cow} today={today} closeHref={self} /> : null}
           {open === "vaccine" ? (
             <VaccinationForm cow={cow} today={today} vaccines={[...new Set(allVaccinations.map((v) => v.vaccine))]} closeHref={self} />

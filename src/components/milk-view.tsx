@@ -13,7 +13,7 @@ import { SubmitButton } from "./action-form";
 import { MilkForm } from "./milk-form";
 import { ClickableRow } from "./row-link";
 import { ShallowLink } from "./shallow-link";
-import { Card, Empty, Kpi, PencilIcon, RowAction, RowActions } from "./ui";
+import { Card, DeleteSummary, Empty, ICON_BUTTON, Kpi, PencilIcon, RowAction, RowActions } from "./ui";
 import { ShareReport } from "./share-report";
 
 /**
@@ -304,14 +304,13 @@ function Entry({
           <span className="text-[15px] font-semibold">{title}</span>
           <span className="text-[13px] text-muted">{detail}</span>
         </div>
-        <button type="button" onClick={() => setEditing((v) => !v)} aria-expanded={editing} aria-label={`Edit ${title}`} className="btn-secondary btn-sm shrink-0 gap-1.5 text-brand">
+        <button type="button" onClick={() => setEditing((v) => !v)} aria-expanded={editing} aria-label={`Edit ${title}`} title={`Edit ${title}`} className={`${ICON_BUTTON} text-brand`}>
           <PencilIcon />
-          Edit
         </button>
       </div>
       {editing ? editor(done) : null}
       <details className="text-sm">
-        <summary className="cursor-pointer text-muted hover:text-ink">Delete</summary>
+        <DeleteSummary label={`Delete ${title}`} />
         <form action={remove} className="mt-2 flex flex-wrap items-center gap-3">
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="kind" value={kind} />

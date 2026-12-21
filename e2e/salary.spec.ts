@@ -122,6 +122,31 @@ test.describe("Staff members", () => {
     await page.goto(`/salary?month=${prevMonthOf(MONTH)}`);
     await expect(row(page, "Anita P.")).toContainText("(left)");
   });
+
+  test("removes someone added by mistake, but not someone with payments", async ({ page }) => {
+    // Anita has been paid in earlier months: removing her is refused.
+    await page.goto(`/salary?staff=${staffByName("Anita P.").id}`);
+    await page.getByTitle("Remove Anita P.", { exact: true }).click();
+    const refuse = page.getByRole("form", { name: "Remove Anita P." });
+    await refuse.getByRole("button", { name: "Yes, remove Anita P." }).click();
+    await expect(refuse).toContainText("This person has payments recorded");
+    expect(readFarm().staff.some((s) => s.name === "Anita P.")).toBe(true);
+
+    // Someone new with no payments goes.
+    await page.goto("/salary?staff=new");
+    const add = page.getByRole("form", { name: "Add staff" });
+    await add.getByLabel("Name").fill("Typo Name");
+    await add.getByLabel("Monthly salary (₹)").fill("1000");
+    await add.getByRole("button", { name: "Add to payroll" }).click();
+    await expect(row(page, "Typo Name")).toHaveCount(1);
+
+    await page.getByRole("link", { name: "Edit Typo Name" }).click();
+    await page.getByTitle("Remove Typo Name", { exact: true }).click();
+    await page.getByRole("form", { name: "Remove Typo Name" }).getByRole("button", { name: "Yes, remove Typo Name" }).click();
+    await expect(page).toHaveURL(/\/salary$/);
+    await expect(row(page, "Typo Name")).toHaveCount(0);
+    expect(readFarm().staff.some((s) => s.name === "Typo Name")).toBe(false);
+  });
 });
 
 test.describe("Days present", () => {

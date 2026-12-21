@@ -32,7 +32,15 @@ export interface CowStore {
   removeCow(id: string): Promise<void>;
   addHealthRecord(record: HealthRecord): Promise<void>;
   addVaccination(record: Vaccination): Promise<void>;
+  updateHealthRecord(id: string, changes: HealthRecordChanges): Promise<void>;
+  removeHealthRecord(id: string): Promise<void>;
+  updateVaccination(id: string, changes: VaccinationChanges): Promise<void>;
+  removeVaccination(id: string): Promise<void>;
 }
+
+/** Fields of a health record or vaccination the owner can correct. Undefined clears an optional one. */
+export type HealthRecordChanges = Pick<HealthRecord, "date" | "title"> & { details: string | undefined };
+export type VaccinationChanges = Pick<Vaccination, "date" | "vaccine"> & { nextDue: string | undefined };
 
 const store = (): CowStore => (mongoEnabled() ? mongoCowStore : localCowStore);
 
@@ -55,3 +63,7 @@ export const setPrice = (id: string, price: number | undefined) => store().setPr
 export const removeCow = (id: string) => store().removeCow(id);
 export const addHealthRecord = (record: HealthRecord) => store().addHealthRecord(record);
 export const addVaccination = (record: Vaccination) => store().addVaccination(record);
+export const updateHealthRecord = (id: string, changes: HealthRecordChanges) => store().updateHealthRecord(id, changes);
+export const removeHealthRecord = (id: string) => store().removeHealthRecord(id);
+export const updateVaccination = (id: string, changes: VaccinationChanges) => store().updateVaccination(id, changes);
+export const removeVaccination = (id: string) => store().removeVaccination(id);

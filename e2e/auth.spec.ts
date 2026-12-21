@@ -82,6 +82,7 @@ test.describe("Log in", () => {
   test("Log out ends the session", async ({ page }) => {
     await logIn(page);
     await expect(page).toHaveURL(/\/dashboard$/);
+    await page.getByRole("button", { name: /account menu$/ }).click();
     await page.getByRole("button", { name: "Log out" }).click();
     await expect(page).toHaveURL(/\/$/);
     await page.goto("/dashboard");

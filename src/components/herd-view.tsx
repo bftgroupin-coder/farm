@@ -1,14 +1,16 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { removeCow } from "@/app/actions/cows";
 import { rupees } from "@/lib/format";
-import { cowQueries, filterHerd, STATUS_FILTERS } from "@/lib/queries/cows";
+import { cowQueries, filterHerd, STATUS_FILTERS, type HerdRow, type HerdView as HerdData } from "@/lib/queries/cows";
+import { SubmitButton } from "./action-form";
 import { CowFilters, type HerdFilters } from "./cow-filters";
 import { ClickableRow } from "./row-link";
-import { Empty, Pill, RowAction, RowActions, StatusPill } from "./ui";
+import { DeleteSummary, Empty, Pill, RowAction, StatusPill } from "./ui";
 
 /** How long typing pauses before the search goes into the URL. */
 const URL_DELAY_MS = 350;
@@ -104,10 +106,11 @@ export function HerdView() {
                     {cow.price != null ? rupees(cow.price) : "Not set"}
                   </td>
                   <td className="py-2 text-right">
-                    <RowActions>
+                    <div className="flex items-start justify-end gap-2">
                       <RowAction kind="view" href={`/cows/${cow.id}`} label={`View ${cow.name}`} scroll />
                       <RowAction kind="edit" href={`/cows/${cow.id}/edit`} label={`Edit ${cow.name} (${cow.tag})`} scroll />
-                    </RowActions>
+                      <DeleteCowRow cow={cow} />
+                    </div>
                   </td>
                 </ClickableRow>
               ))}
@@ -120,5 +123,28 @@ export function HerdView() {
         )}
       </section>
     </>
+  );
+}
+
+/** Delete a cow from her row, after a confirm step. She leaves the list at once; the server then sends the fresh one. */
+function DeleteCowRow({ cow }: { cow: HerdRow }) {
+  const queryClient = useQueryClient();
+  return (
+    <details className="flex flex-col items-end">
+      <DeleteSummary label={`Delete ${cow.name} (${cow.tag})`} />
+      <form
+        action={removeCow}
+        onSubmit={() => queryClient.setQueryData<HerdData>(cowQueries.herd().queryKey, (d) => d && { ...d, rows: d.rows.filter((r) => r.id !== cow.id) })}
+        className="mt-2 flex w-60 flex-col items-end gap-2 text-left text-[13px] whitespace-normal"
+      >
+        <input type="hidden" name="cowId" value={cow.id} />
+        <span className="text-muted">
+          Delete {cow.name} ({cow.tag}) with all her health records and vaccinations? Only for a cow entered by mistake or no longer on the farm.
+        </span>
+        <SubmitButton className="btn-danger btn-sm" pendingText="Deleting…">
+          Yes, delete {cow.name}
+        </SubmitButton>
+      </form>
+    </details>
   );
 }

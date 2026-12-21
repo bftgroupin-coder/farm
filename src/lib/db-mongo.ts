@@ -42,7 +42,7 @@ export async function loadFarm(): Promise<FarmData> {
     db.collection<Collections["settings"]>("settings").findOne({ _id: "farm" }),
     ...LISTS.map((name) => db.collection(name).find({}, { projection: { _id: 0 } }).toArray()),
   ]);
-  const data = { version: 1, farmName: settings?.farmName ?? "My Farm", options: settings?.options } as FarmData;
+  const data = { version: 1, farmName: settings?.farmName ?? "BFT Farm", options: settings?.options } as FarmData;
   LISTS.forEach((name, i) => {
     (data as unknown as Record<string, unknown>)[name] = lists[i];
   });

@@ -1,11 +1,15 @@
-import { Suspense } from "react";
-import { logout } from "@/app/actions/auth";
+import { connection } from "next/server";
+import { cache, Suspense } from "react";
 import { getCurrentUser } from "@/lib/auth";
+import { vaccineReminders } from "@/lib/data/vaccine-reminders";
+import { todayISO } from "@/lib/dates";
 import { readDb } from "@/lib/db";
 import { initials } from "@/lib/format";
 import { NavLinkList, NavLinks } from "./nav-links";
+import { NotificationBell } from "./notification-bell";
 import { SidebarFrame } from "./sidebar-frame";
 import { FarmMark } from "./ui";
+import { UserMenu } from "./user-menu";
 
 /**
  * The owner's side menu. The links are static; the farm name and the signed-in
@@ -30,11 +34,26 @@ export function Sidebar() {
   );
   return (
     <Suspense fallback={<SidebarStandIn brand={brand} />}>
-      <SidebarFrame brand={brand}>
+      <SidebarFrame
+        brand={brand}
+        actions={
+          <Suspense fallback={<NotificationBell reminders={[]} />}>
+            <Notifications />
+          </Suspense>
+        }
+      >
         <NavLinks />
-        <Suspense fallback={<div className="mt-auto h-[61px]" />}>
-          <UserCard />
-        </Suspense>
+        <div className="mt-auto flex flex-col gap-3">
+          {/* Large screens: the bell is a menu row above the user. Phones have it in the top bar. */}
+          <div className="hidden border-t border-forest-line pt-3 lg:block">
+            <Suspense fallback={<NotificationBell reminders={[]} variant="row" />}>
+              <Notifications variant="row" />
+            </Suspense>
+          </div>
+          <Suspense fallback={<div className="h-[61px]" />}>
+            <UserCard />
+          </Suspense>
+        </div>
       </SidebarFrame>
     </Suspense>
   );
@@ -53,6 +72,18 @@ function SidebarStandIn({ brand }: { brand: React.ReactNode }) {
   );
 }
 
+/** Every dated vaccination still to give, read once per request for both bells. */
+const loadReminders = cache(async () => {
+  const user = await getCurrentUser();
+  return user?.role === "authority" ? vaccineReminders(todayISO()) : null;
+});
+
+/** The bell, with every dated vaccination still to give. */
+async function Notifications({ variant }: { variant?: "icon" | "row" }) {
+  const reminders = await loadReminders();
+  return reminders ? <NotificationBell reminders={reminders} variant={variant} /> : null;
+}
+
 async function FarmName() {
   const { farmName } = await readDb();
   return <span className="truncate font-display text-[17px] font-semibold text-white">{farmName}</span>;
@@ -61,20 +92,5 @@ async function FarmName() {
 async function UserCard() {
   const user = await getCurrentUser();
   if (!user) return null;
-  return (
-    <div className="mt-auto flex items-center gap-3 border-t border-forest-line p-3">
-      <span aria-hidden="true" className="flex size-9 shrink-0 items-center justify-center rounded-full bg-forest-line text-sm font-semibold text-white">
-        {initials(user.name)}
-      </span>
-      <div className="flex flex-1 flex-col">
-        <span className="text-sm font-semibold text-white">{user.name}</span>
-        <span className="text-xs text-on-forest-muted">{user.role === "authority" ? "Authority" : "Staff"}</span>
-      </div>
-      <form action={logout}>
-        <button type="submit" className="min-h-11 cursor-pointer px-1 text-[13px] text-on-forest underline hover:text-white">
-          Log out
-        </button>
-      </form>
-    </div>
-  );
+  return <UserMenu name={user.name} role={user.role === "authority" ? "Authority" : "Staff"} initials={initials(user.name)} />;
 }

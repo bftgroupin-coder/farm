@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent } from "react";
 import { addExpense, updateExpense } from "@/app/actions/expenses";
 import { expenseQueries, sortExpenses, type ExpenseMonth, type ExpenseRow } from "@/lib/queries/expenses";
+import { shrinkPhoto } from "@/lib/shrink-photo";
 import { EXPENSE_SECTION_LABEL, EXPENSE_SECTIONS, type Expense, type ExpenseSection } from "@/lib/types";
 import { ShallowLink } from "./shallow-link";
 
@@ -33,7 +34,10 @@ export function ExpenseForm({
   userName: string;
 }) {
   const editing = !!expense;
-  const [state, formAction, pending] = useActionState(editing ? updateExpense : addExpense, {});
+  const [state, formAction, saving] = useActionState(editing ? updateExpense : addExpense, {});
+  // Shrinking a bill photo before it goes up takes a moment too.
+  const [shrinking, setShrinking] = useState(false);
+  const pending = saving || shrinking;
   const formRef = useRef<HTMLFormElement>(null);
   const queryClient = useQueryClient();
 
@@ -83,9 +87,16 @@ export function ExpenseForm({
     if (state.ok && !editing) formRef.current?.reset();
   }, [state, editing]);
 
-  function submit(e: FormEvent<HTMLFormElement>) {
+  async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (pending) return;
     const fd = new FormData(e.currentTarget);
+    const bill = fd.get("bill");
+    if (bill instanceof File && bill.size > 0) {
+      setShrinking(true);
+      fd.set("bill", await shrinkPhoto(bill));
+      setShrinking(false);
+    }
     showOptimistic(fd);
     startTransition(() => formAction(fd));
   }

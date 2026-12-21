@@ -86,7 +86,7 @@ test.describe("Demo data", () => {
     await expect(sales.getByRole("row")).toHaveCount(2);
     await expect(sales).toContainText("1 goat");
     await expect(sales).toContainText("110 days after purchase");
-    await expect(page.getByText("Delete this batch")).toHaveCount(0);
+    await expect(page.getByTitle(/^Delete Batch/)).toHaveCount(0);
   });
 });
 
@@ -477,7 +477,7 @@ test.describe("Removing goats and batches", () => {
   test("Remove deletes a goat entered by mistake", async ({ page }) => {
     await openBatch(page, "Batch 2");
     const row = goatRow(page, "G005");
-    await row.locator("summary", { hasText: "Remove" }).click();
+    await row.locator('summary[title^="Remove"]').click();
     await expect(row.getByText("Delete G005 from Batch 2?")).toBeVisible();
     await row.getByRole("button", { name: "Yes, delete" }).click();
     await expect(goatRow(page, "G005")).toHaveCount(0);
@@ -500,7 +500,7 @@ test.describe("Removing goats and batches", () => {
     });
 
     await openBatch(page, "Batch 2");
-    await page.getByText("Delete this batch").click();
+    await page.getByTitle("Delete Batch 2", { exact: true }).click();
     await expect(page.getByText("Delete Batch 2 and its 5 goats? Only for a batch entered by mistake.")).toBeVisible();
     await page.getByRole("button", { name: "Yes, delete Batch 2" }).click();
 

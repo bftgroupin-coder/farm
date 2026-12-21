@@ -1,31 +1,20 @@
 "use server";
 
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAuthority } from "@/lib/auth";
+import { removeBill, storeBill } from "@/lib/bill-storage";
 import * as expenses from "@/lib/data/expenses";
 import { setGoatVaccinationCost } from "@/lib/data/goat-vaccinations";
 import { getOptions, saveOptions } from "@/lib/data/settings";
 import { removePayment } from "@/lib/data/staff";
-import { UPLOAD_DIR } from "@/lib/db";
 import { todayISO } from "@/lib/dates";
 import { date, FormError, num, oneOf, text } from "@/lib/form";
 import { rupees } from "@/lib/format";
 import { MAX_ITEM_LENGTH, MAX_LIST_ITEMS, cleanList } from "@/lib/options";
 import { EXPENSE_SECTIONS, type ActionState, type Expense } from "@/lib/types";
 import { run } from "./run";
-
-const MAX_BILL_BYTES = 5 * 1024 * 1024;
-const BILL_TYPES: Record<string, string> = {
-  "image/jpeg": ".jpg",
-  "image/png": ".png",
-  "image/webp": ".webp",
-  "image/heic": ".heic",
-  "application/pdf": ".pdf",
-};
 
 export async function addExpense(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const user = await requireAuthority();
@@ -48,7 +37,7 @@ export async function updateExpense(_prev: ActionState, fd: FormData): Promise<A
     const fields = await readFields(fd, current?.category);
     const bill = await saveBill(fd, `${id}-${Date.now()}`);
     const before = await expenses.updateExpense(id, { ...fields, ...(bill ? { bill } : {}) });
-    if (bill && before.bill) await deleteBillFile(before.bill.file);
+    if (bill && before.bill) await removeBill(before.bill);
     // A vaccine's cost follows its expense.
     if (before.goatVaccinationId && before.amount !== fields.amount) await setGoatVaccinationCost(before.goatVaccinationId, fields.amount);
     return "Expense updated.";
@@ -63,7 +52,7 @@ export async function deleteExpense(fd: FormData) {
   const linked = (await expenses.getExpense(id))?.salaryPaymentId;
   // A salary expense goes with its payment, or the payroll would still count it.
   const removed = linked ? (await removePayment(linked), null) : await expenses.removeExpense(id);
-  if (removed?.bill) await deleteBillFile(removed.bill.file);
+  if (removed?.bill) await removeBill(removed.bill);
   // The vaccination stays on record, without a cost.
   if (removed?.goatVaccinationId) await setGoatVaccinationCost(removed.goatVaccinationId, undefined);
   revalidatePath("/", "layout");
@@ -108,21 +97,11 @@ async function readCategory(fd: FormData, currentCategory?: string): Promise<str
   return oneOf(fd, "category", [...list, OTHER, ...(currentCategory ? [currentCategory] : [])]);
 }
 
-/** Store an uploaded bill photo or PDF, if one was chosen. */
+/** Store an uploaded bill photo or PDF (Cloudinary, or data/uploads), if one was chosen. */
 async function saveBill(fd: FormData, name: string): Promise<Expense["bill"]> {
   const bill = fd.get("bill");
   if (!(bill instanceof File) || bill.size === 0) return undefined;
-  const ext = BILL_TYPES[bill.type];
-  if (!ext) throw new FormError("Bills must be a photo (JPG, PNG, WEBP, HEIC) or a PDF.");
-  if (bill.size > MAX_BILL_BYTES) throw new FormError("Bill file is too large (max 5 MB).");
-  const file = `${name}${ext}`;
-  await mkdir(UPLOAD_DIR, { recursive: true });
-  await writeFile(path.join(UPLOAD_DIR, file), Buffer.from(await bill.arrayBuffer()));
-  return { file, name: bill.name.slice(0, 120), type: bill.type };
-}
-
-async function deleteBillFile(file: string) {
-  await unlink(path.join(UPLOAD_DIR, path.basename(file))).catch(() => {});
+  return storeBill(bill, name);
 }
 
 /** Back to the expenses list the form was opened from, without the edit param. */

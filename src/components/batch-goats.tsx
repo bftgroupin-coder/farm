@@ -6,7 +6,7 @@ import { rupees } from "@/lib/format";
 import { SubmitButton } from "./action-form";
 import { GoatEditForm } from "./goat-edit";
 import { Notice, Totals, toNum } from "./goat-entry";
-import { PencilIcon } from "./ui";
+import { DeleteSummary, ICON_BUTTON, PencilIcon } from "./ui";
 
 export interface BatchGoat {
   id: string;
@@ -230,13 +230,16 @@ export function BatchGoats({ batchId, batchName, goats, today, minDate }: { batc
                       </td>
                       <td className="td pr-5 text-right sm:pr-6">
                         <div className="flex items-start justify-end gap-2">
-                        <button type="button" onClick={() => toggleEdit(g.id)} aria-expanded={editing === g.id} aria-label={`Edit ${g.tag}`} className="btn-secondary btn-sm gap-1.5 text-brand">
+                        <button type="button" onClick={() => toggleEdit(g.id)} aria-expanded={editing === g.id} aria-label={`Edit ${g.tag}`} title={`Edit ${g.tag}`} className={`${ICON_BUTTON} text-brand`}>
                           <PencilIcon />
-                          Edit
                         </button>
                         {/* Two-step so a stray tap can't undo a sale or delete a goat. */}
                         <details className="group relative inline-block text-left">
-                          <summary className="btn-secondary btn-sm list-none [&::-webkit-details-marker]:hidden">{g.sale ? "Undo sale" : "Remove"}</summary>
+                          {g.sale ? (
+                            <summary className="btn-secondary btn-sm list-none [&::-webkit-details-marker]:hidden">Undo sale</summary>
+                          ) : (
+                            <DeleteSummary label={`Remove ${g.tag}`} />
+                          )}
                           <form action={g.sale ? undoGoatSale : removeGoat} className="absolute right-0 z-10 mt-2 flex w-60 flex-col gap-2 rounded-xl border border-line bg-surface p-3 shadow-lg">
                             <input type="hidden" name="goatId" value={g.id} />
                             <p className="text-[13px] text-muted">{g.sale ? `Put ${g.tag} back on the farm and delete its sale?` : `Delete ${g.tag} from ${batchName}?`}</p>

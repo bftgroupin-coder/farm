@@ -70,6 +70,7 @@ test.describe("Phone menu", () => {
     const close = nav.getByRole("button", { name: "Close" });
     await expect(close).toHaveAttribute("aria-expanded", "true");
     await expect(cows).toBeVisible();
+    await nav.getByRole("button", { name: /account menu$/ }).click();
     await expect(nav.getByRole("button", { name: "Log out" })).toBeVisible();
     await expectNoSidewaysScroll(page);
 

@@ -19,10 +19,17 @@ test.describe("Side menu", () => {
   test("shows the farm name and the signed-in owner", async ({ page }) => {
     await page.goto("/dashboard");
     const nav = page.getByRole("navigation", { name: "Main" });
-    await expect(nav.getByText("My Farm").filter({ visible: true })).toBeVisible();
+    await expect(nav.getByText("BFT Farm").filter({ visible: true })).toBeVisible();
     await expect(nav.getByText(OWNER.name)).toBeVisible();
     await expect(nav.getByText("Authority")).toBeVisible();
+    // Log out is in the account menu, under the owner card.
+    const account = nav.getByRole("button", { name: /account menu$/ });
+    await expect(nav.getByRole("button", { name: "Log out" })).toHaveCount(0);
+    await account.click();
+    await expect(account).toHaveAttribute("aria-expanded", "true");
     await expect(nav.getByRole("button", { name: "Log out" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(nav.getByRole("button", { name: "Log out" })).toHaveCount(0);
     // The phone menu button is hidden on a desktop screen.
     await expect(nav.getByRole("button", { name: "Menu" })).toBeHidden();
     await expect(nav.getByRole("link")).toHaveCount(PAGES.length);

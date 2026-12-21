@@ -14,7 +14,7 @@ import { ExpenseForm } from "./expense-form";
 import { MonthPicker } from "./month-picker";
 import { ClickableRow } from "./row-link";
 import { pushUrl } from "./shallow-link";
-import { Card, Empty, EyeIcon, Pill, RowAction, RowActions } from "./ui";
+import { Card, DeleteSummary, Empty, Pill, RowAction, RowActions } from "./ui";
 import { ShareReport } from "./share-report";
 
 /** Short names for the table, where the full category would wrap. */
@@ -211,7 +211,7 @@ function ExpenseTableRow({ expense: e, selected, editHref }: { expense: ExpenseR
           </Link>
         ) : (
           <RowActions>
-            {e.bill ? <BillView expense={e} /> : null}
+            <RowAction kind="view" href={`/expenses/${e.id}`} label={`View ${e.description}`} scroll />
             <RowAction kind="edit" href={editHref} label={`Edit ${e.description}`} shallow />
           </RowActions>
         )}
@@ -225,7 +225,8 @@ function ExpenseTableRow({ expense: e, selected, editHref }: { expense: ExpenseR
       {cells}
     </ClickableRow>
   ) : (
-    <ClickableRow href={editHref} shallow selected={selected} className={className}>
+    // The row opens the expense's own page; Edit opens the form beside the list.
+    <ClickableRow href={`/expenses/${e.id}`} scroll selected={selected} className={className}>
       {cells}
     </ClickableRow>
   );
@@ -249,27 +250,11 @@ function BillCell({ expense }: { expense: ExpenseRow }) {
   );
 }
 
-/** Opens the bill photo or PDF in a new tab. */
-function BillView({ expense }: { expense: ExpenseRow }) {
-  return (
-    <a
-      href={`/expenses/bill/${expense.id}`}
-      target="_blank"
-      rel="noopener"
-      aria-label={`View bill for ${expense.description} (opens in a new tab)`}
-      className="btn-secondary btn-sm gap-1.5 whitespace-nowrap text-brand no-underline"
-    >
-      <EyeIcon />
-      View
-    </a>
-  );
-}
-
 function DeleteExpense({ expense, returnTo }: { expense: ExpenseRow; returnTo: string }) {
   const queryClient = useQueryClient();
   return (
     <details className="border-t border-line-soft pt-3 text-sm">
-      <summary className="cursor-pointer text-muted hover:text-ink">Delete this expense</summary>
+      <DeleteSummary label="Delete this expense" />
       <form
         action={deleteExpense}
         // Off the list at once; the server's redirect then brings the real list.

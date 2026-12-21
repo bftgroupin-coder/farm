@@ -13,7 +13,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
  * tapped, with its Close button, or on Escape. While it is open the page
  * behind does not scroll.
  */
-export function SidebarFrame({ brand, children }: { brand: ReactNode; children: ReactNode }) {
+export function SidebarFrame({ brand, actions, children }: { brand: ReactNode; /** Buttons in the phone top bar, such as the notification bell. */ actions?: ReactNode; children: ReactNode }) {
   const pathname = usePathname();
   // Remember which page the menu was opened on: navigating anywhere else closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
@@ -54,19 +54,22 @@ export function SidebarFrame({ brand, children }: { brand: ReactNode; children: 
       {/* Phones and tablets: the top bar. */}
       <div className="flex min-h-16 items-center justify-between gap-3 bg-forest px-4 shadow-[0_1px_0_rgb(0_0_0/0.08)] lg:hidden">
         {brand}
-        <button
-          ref={menuButton}
-          type="button"
-          aria-expanded={open}
-          aria-controls="main-menu"
-          onClick={() => setOpenOn(pathname)}
-          className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-[15px] font-semibold text-on-forest hover:bg-forest-hover hover:text-white"
-        >
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-            <path d="M4 7h16M4 12h16M4 17h16" />
-          </svg>
-          Menu
-        </button>
+        <div className="flex items-center gap-1">
+          {actions}
+          <button
+            ref={menuButton}
+            type="button"
+            aria-expanded={open}
+            aria-controls="main-menu"
+            onClick={() => setOpenOn(pathname)}
+            className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-[15px] font-semibold text-on-forest hover:bg-forest-hover hover:text-white"
+          >
+            <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M4 7h16M4 12h16M4 17h16" />
+            </svg>
+            Menu
+          </button>
+        </div>
       </div>
 
       {/* The dimmed page behind the open drawer: tapping it closes the menu. */}

@@ -23,7 +23,54 @@ export function PencilIcon() {
   );
 }
 
-/** A row's View / Edit button: icon and word, with `label` naming the record for screen readers. */
+export function TrashIcon() {
+  return (
+    <svg {...ICON}>
+      <path d="M3 6h18" />
+      <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+      <path d="M10 11v6M14 11v6" />
+    </svg>
+  );
+}
+
+export function CheckIcon() {
+  return (
+    <svg {...ICON}>
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
+export function ChevronDownIcon() {
+  return (
+    <svg {...ICON} width={13} height={13}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+/** A square icon-only button (View, Edit, Delete). Give it aria-label and title: the word is the tooltip. */
+export const ICON_BUTTON = "btn-secondary btn-sm w-11 shrink-0 px-0 lg:w-9";
+
+/**
+ * The Delete button that opens a `<details>` confirm step: a red trash icon,
+ * with `label` as its tooltip and accessible name. Put it first inside the
+ * `<details>`, with the confirm form after it.
+ */
+export function DeleteSummary({ label = "Delete" }: { label?: string }) {
+  return (
+    <summary
+      aria-label={label}
+      title={label}
+      className={`${ICON_BUTTON} cursor-pointer list-none text-bad-fg hover:bg-bad-bg hover:text-bad-fg [&::-webkit-details-marker]:hidden`}
+    >
+      <TrashIcon />
+    </summary>
+  );
+}
+
+/** A row's View / Edit button: the icon alone, with `label` naming the record for its tooltip and screen readers. */
 export function RowAction({
   kind,
   href,
@@ -38,19 +85,14 @@ export function RowAction({
   /** Stay on this screen and only change the URL (the screen draws from its query cache). */
   shallow?: boolean;
 }) {
-  const className = "btn-secondary btn-sm gap-1.5 whitespace-nowrap text-brand no-underline";
-  const content = (
-    <>
-      {kind === "view" ? <EyeIcon /> : <PencilIcon />}
-      {kind === "view" ? "View" : "Edit"}
-    </>
-  );
+  const className = `${ICON_BUTTON} text-brand no-underline`;
+  const content = kind === "view" ? <EyeIcon /> : <PencilIcon />;
   return shallow ? (
-    <ShallowLink href={href} aria-label={label} className={className}>
+    <ShallowLink href={href} aria-label={label} title={label} className={className}>
       {content}
     </ShallowLink>
   ) : (
-    <Link href={href} scroll={scroll} aria-label={label} className={className}>
+    <Link href={href} scroll={scroll} aria-label={label} title={label} className={className}>
       {content}
     </Link>
   );

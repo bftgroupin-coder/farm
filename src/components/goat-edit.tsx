@@ -5,7 +5,7 @@ import { updateGoat, updateGoatBatch } from "@/app/actions/goats";
 import type { ActionState } from "@/lib/types";
 import { SubmitButton } from "./action-form";
 import { Notice } from "./goat-entry";
-import { PencilIcon } from "./ui";
+import { ICON_BUTTON, PencilIcon } from "./ui";
 
 export interface EditableGoat {
   id: string;
@@ -76,9 +76,8 @@ export function BatchEditor({ batch, today }: { batch: { id: string; name: strin
   if (!open) {
     return (
       <div className="flex flex-col items-end gap-2">
-        <button type="button" onClick={() => setOpen(true)} aria-label={`Edit ${batch.name}`} className="btn-secondary btn-sm gap-1.5 text-brand">
+        <button type="button" onClick={() => setOpen(true)} aria-label={`Edit ${batch.name}`} title={`Edit ${batch.name}`} className={`${ICON_BUTTON} text-brand`}>
           <PencilIcon />
-          Edit batch
         </button>
         {state.ok ? <Notice state={state} /> : null}
       </div>

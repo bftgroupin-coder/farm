@@ -7,7 +7,7 @@ import { ActionForm, SubmitButton } from "@/components/action-form";
 import { BatchGoats, type BatchGoat } from "@/components/batch-goats";
 import { BatchEditor } from "@/components/goat-edit";
 import { GoatPurchase } from "@/components/goat-entry";
-import { Card, Empty, Kpi, PageSkeleton, Pill, type PillTone } from "@/components/ui";
+import { Card, DeleteSummary, Empty, Kpi, PageSkeleton, Pill, type PillTone } from "@/components/ui";
 import { requireAuthority } from "@/lib/auth";
 import { listBatches, listGoats } from "@/lib/data/goats";
 import { daysBetween, formatDate, todayISO } from "@/lib/dates";
@@ -284,7 +284,7 @@ function BatchDetail({ batch: b, today, addHref }: { batch: BatchSummary; today:
 
       {b.sold.length === 0 ? (
         <details className="self-start text-sm">
-          <summary className="cursor-pointer text-muted hover:text-ink">Delete this batch</summary>
+          <DeleteSummary label={`Delete ${b.name}`} />
           <ActionForm action={removeGoatBatch} className="mt-3 flex max-w-sm flex-col gap-2 rounded-xl border border-line bg-surface p-4">
             <input type="hidden" name="batchId" value={b.id} />
             <p className="text-[13px] text-muted">

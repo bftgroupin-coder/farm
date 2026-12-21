@@ -28,7 +28,7 @@ export async function buildSeed(demo: boolean): Promise<FarmData> {
 
   const data: FarmData = {
     version: 1,
-    farmName: "My Farm",
+    farmName: "BFT Farm",
     users: [
       { id: ownerId, username: "owner", name: "Farm Owner", role: "authority", passwordHash: await hashPassword("owner123"), active: true, createdAt: now },
       { id: staffId, username: "suresh", name: "Suresh M.", role: "staff", passwordHash: await hashPassword("staff123"), active: true, createdAt: now },

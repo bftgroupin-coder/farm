@@ -10,7 +10,8 @@ import { endSession, startSession } from "@/lib/session";
 import type { ActionState } from "@/lib/types";
 
 export async function login(_prev: ActionState, fd: FormData): Promise<ActionState> {
-  const username = String(fd.get("username") ?? "").trim().toLowerCase();
+  // Usernames never hold spaces, so "BFT Farm" logs in as "bftfarm".
+  const username = String(fd.get("username") ?? "").replace(/\s+/g, "").toLowerCase();
   const password = String(fd.get("password") ?? "");
 
   if (!username || !password) return { error: "Enter your username and password." };

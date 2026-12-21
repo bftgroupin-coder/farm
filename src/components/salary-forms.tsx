@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent } from "react";
-import { addStaffMember, recordSalaryPayment, setStaffDays, updateStaffMember } from "@/app/actions/salary";
+import { addStaffMember, recordSalaryPayment, removeStaffMember, setStaffDays, updateStaffMember } from "@/app/actions/salary";
 import { rupees } from "@/lib/format";
 import { PAYMENT_MODES, PAYMENT_TYPES, type ActionState, type PaymentType, type StaffMember } from "@/lib/types";
+import { DeleteSummary } from "./ui";
 
 type Action = (prev: ActionState, fd: FormData) => Promise<ActionState>;
 
@@ -36,37 +37,61 @@ export function StaffForm({ member, returnTo }: { member?: StaffMember; returnTo
   const editing = !!member;
   const { state, submit, pending } = useForm(editing ? updateStaffMember : addStaffMember);
   return (
-    <form onSubmit={submit} aria-label={editing ? `Edit ${member.name}` : "Add staff"} className="flex flex-col gap-3.5">
-      {member ? <input type="hidden" name="id" value={member.id} /> : null}
-      <input type="hidden" name="returnTo" value={returnTo} />
-      <h2 className="text-xl font-semibold">{editing ? `Edit ${member.name}` : "Add staff"}</h2>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
-        <Field label="Name" htmlFor="s-name">
-          <input id="s-name" name="name" required maxLength={60} autoFocus defaultValue={member?.name ?? ""} className="input" />
-        </Field>
-        <Field label="Job (optional)" htmlFor="s-job">
-          <input id="s-job" name="job" maxLength={60} placeholder="e.g. Milking & milk supply" defaultValue={member?.job ?? ""} className="input" />
-        </Field>
-        <Field label="Monthly salary (₹)" htmlFor="s-salary">
-          <input id="s-salary" name="salary" type="number" required min={0} step="any" inputMode="numeric" defaultValue={member?.salary ?? ""} className="input" />
-        </Field>
-      </div>
-      {editing ? (
-        <label className="flex min-h-11 items-center gap-2.5 text-sm">
-          <input type="checkbox" name="left" defaultChecked={!member.active} className="size-4 accent-brand" />
-          Has left the farm (hidden from months they weren&rsquo;t paid in)
-        </label>
-      ) : null}
-      <Message state={state} showOk={false} />
-      <div className="flex flex-wrap gap-2.5">
-        <Link href={returnTo} scroll={false} className="btn-secondary min-h-11">
-          Cancel
-        </Link>
-        <button type="submit" disabled={pending} className="btn-primary min-h-11">
-          {pending ? "Saving…" : editing ? "Save details" : "Add to payroll"}
+    <>
+      <form onSubmit={submit} aria-label={editing ? `Edit ${member.name}` : "Add staff"} className="flex flex-col gap-3.5">
+        {member ? <input type="hidden" name="id" value={member.id} /> : null}
+        <input type="hidden" name="returnTo" value={returnTo} />
+        <h2 className="text-xl font-semibold">{editing ? `Edit ${member.name}` : "Add staff"}</h2>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+          <Field label="Name" htmlFor="s-name">
+            <input id="s-name" name="name" required maxLength={60} autoFocus defaultValue={member?.name ?? ""} className="input" />
+          </Field>
+          <Field label="Job (optional)" htmlFor="s-job">
+            <input id="s-job" name="job" maxLength={60} placeholder="e.g. Milking & milk supply" defaultValue={member?.job ?? ""} className="input" />
+          </Field>
+          <Field label="Monthly salary (₹)" htmlFor="s-salary">
+            <input id="s-salary" name="salary" type="number" required min={0} step="any" inputMode="numeric" defaultValue={member?.salary ?? ""} className="input" />
+          </Field>
+        </div>
+        {editing ? (
+          <label className="flex min-h-11 items-center gap-2.5 text-sm">
+            <input type="checkbox" name="left" defaultChecked={!member.active} className="size-4 accent-brand" />
+            Has left the farm (hidden from months they weren&rsquo;t paid in)
+          </label>
+        ) : null}
+        <Message state={state} showOk={false} />
+        <div className="flex flex-wrap gap-2.5">
+          <Link href={returnTo} scroll={false} className="btn-secondary min-h-11">
+            Cancel
+          </Link>
+          <button type="submit" disabled={pending} className="btn-primary min-h-11">
+            {pending ? "Saving…" : editing ? "Save details" : "Add to payroll"}
+          </button>
+        </div>
+      </form>
+      {member ? <RemoveStaff member={member} returnTo={returnTo} /> : null}
+    </>
+  );
+}
+
+/** Remove someone added by mistake. Refused while they have payments. */
+function RemoveStaff({ member, returnTo }: { member: StaffMember; returnTo: string }) {
+  const { state, submit, pending } = useForm(removeStaffMember);
+  return (
+    <details className="border-t border-line-soft pt-3 text-sm">
+      <DeleteSummary label={`Remove ${member.name}`} />
+      <form onSubmit={submit} aria-label={`Remove ${member.name}`} className="mt-2.5 flex flex-col items-start gap-2.5">
+        <input type="hidden" name="id" value={member.id} />
+        <input type="hidden" name="returnTo" value={returnTo} />
+        <p className="text-[13px] text-muted">
+          Remove {member.name} from the payroll? Only for someone added by mistake. If they have left, tick &ldquo;Has left the farm&rdquo; instead so their payments stay in the records.
+        </p>
+        <Message state={state} />
+        <button type="submit" disabled={pending} className="btn-danger btn-sm min-h-11">
+          {pending ? "Removing…" : `Yes, remove ${member.name}`}
         </button>
-      </div>
-    </form>
+      </form>
+    </details>
   );
 }
 
@@ -171,7 +196,10 @@ export function PaymentForm({ staff, date, today }: { staff: PayeeOption[]; date
         <legend className="label mb-1.5">Type</legend>
         <div className="grid grid-cols-3 gap-1 rounded-xl bg-subtle p-1">
           {PAYMENT_TYPES.map((t) => (
-            <label key={t} className="flex min-h-10 cursor-pointer items-center justify-center rounded-lg text-sm font-medium text-muted has-checked:bg-surface has-checked:text-ink has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-brand">
+            <label
+              key={t}
+              className="flex min-h-10 cursor-pointer items-center justify-center rounded-lg text-sm font-medium text-muted has-checked:bg-surface has-checked:text-ink has-checked:shadow-sm has-focus-visible:outline-2 has-focus-visible:outline-brand"
+            >
               <input type="radio" name="type" value={t} checked={type === t} onChange={() => setType(t)} className="sr-only" />
               {t}
             </label>

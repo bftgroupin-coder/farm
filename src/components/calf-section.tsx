@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { markCalfBorn } from "@/app/actions/cows";
+import { markCalfBorn, undoCalfStep } from "@/app/actions/cows";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { CalfSaleForm } from "@/components/calf-sale-form";
 import { Pill, type PillTone } from "@/components/ui";
@@ -119,9 +119,36 @@ export function CalfSection({ cow, today, recordHref }: { cow: Cow; today: strin
               <span className="text-[13px] text-muted">Counted as calf sale income in Profit &amp; Loss.</span>
             </div>
           ) : null}
+
+          {/* Keyed by stage so the confirm box starts closed again after each undo. */}
+          {p.stage !== "pregnant" ? <UndoStep key={p.stage} cowId={cow.id} stage={p.stage} /> : null}
         </>
       )}
     </section>
+  );
+}
+
+const UNDO: Record<Exclude<CalfStage, "pregnant">, { label: string; note: string }> = {
+  born: { label: "Undo calf born", note: "She goes back to pregnant." },
+  offered: { label: "Undo offer to seller", note: "The calf goes back to born, not yet offered." },
+  sold: { label: "Undo calf sale", note: "The sale is removed and comes off calf sale income in Profit & Loss." },
+};
+
+/** Take the last calf step back, for one recorded by mistake. To change a sale, undo it and sell again. */
+function UndoStep({ cowId, stage }: { cowId: string; stage: Exclude<CalfStage, "pregnant"> }) {
+  const { label, note } = UNDO[stage];
+  return (
+    <details className="text-[13px]">
+      <summary className="cursor-pointer text-muted hover:text-ink">{label}</summary>
+      <form action={undoCalfStep} className="mt-2 flex flex-col items-start gap-2">
+        <input type="hidden" name="cowId" value={cowId} />
+        <span className="text-muted">{note}</span>
+        <SubmitButton className="btn-danger btn-sm" pendingText="Undoing…">
+          Yes, {label.charAt(0).toLowerCase()}
+          {label.slice(1)}
+        </SubmitButton>
+      </form>
+    </details>
   );
 }
 

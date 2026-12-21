@@ -13,7 +13,7 @@ export async function getFarmSettings(): Promise<{ farmName: string; options: Fa
   if (mongoEnabled()) {
     await connection();
     const doc = await (await collection("settings")).findOne({ _id: "farm" });
-    return { farmName: doc?.farmName ?? "My Farm", options: withDefaults(doc?.options) };
+    return { farmName: doc?.farmName ?? "BFT Farm", options: withDefaults(doc?.options) };
   }
   const db = await readDb();
   return { farmName: db.farmName, options: withDefaults(db.options) };

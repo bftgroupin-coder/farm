@@ -30,3 +30,18 @@ export function vaccineDate(v: GoatVaccination): string {
 export function onFarmOn(goat: Pick<Goat, "purchaseDate" | "sale">, day: string): boolean {
   return goat.purchaseDate <= day && (!goat.sale || goat.sale.date >= day);
 }
+
+/**
+ * Which goats got the dose and which didn't, by tag. A given dose: those
+ * ticked, and those in the batch that day left out. A planned dose: every goat
+ * of the batch still on the farm, to do. Goats deleted since are left out.
+ */
+export function goatLists(v: GoatVaccination, goats: Goat[]): { vaccinated: string[]; notVaccinated: string[] } {
+  const inBatch = goats.filter((g) => g.batchId === v.batchId);
+  if (!v.given) return { vaccinated: [], notVaccinated: inBatch.filter((g) => !g.sale).map((g) => g.tag) };
+  const given = new Set(v.given.goatIds);
+  return {
+    vaccinated: inBatch.filter((g) => given.has(g.id)).map((g) => g.tag),
+    notVaccinated: inBatch.filter((g) => !given.has(g.id) && onFarmOn(g, v.given!.date)).map((g) => g.tag),
+  };
+}

@@ -22,6 +22,8 @@ interface StaffStore {
   listStaff(): Promise<StaffMember[]>;
   createStaff(member: StaffMember): Promise<void>;
   updateStaff(id: string, changes: StaffChanges): Promise<void>;
+  /** Delete someone with their days present. Refused while they have payments, which feed Expenses. */
+  removeStaff(id: string): Promise<StaffMember | null>;
   listPayments(): Promise<SalaryPayment[]>;
   listDays(month: string): Promise<StaffDays[]>;
   setDays(entry: StaffDays): Promise<void>;
@@ -41,6 +43,7 @@ interface StaffStore {
 
 type UpdateBuild = (current: SalaryPayment, others: SalaryPayment[]) => { payment: SalaryPayment; description: string };
 
+const HAS_PAYMENTS = "This person has payments recorded, so they can't be removed. Delete those payments first, or tick “Has left the farm” instead.";
 const PAYMENT_GONE = "That payment no longer exists. Reload the page.";
 
 const local: StaffStore = {
@@ -58,6 +61,15 @@ const local: StaffStore = {
       if (!m) throw new FormError("That staff member no longer exists.");
       Object.assign(m, changes);
       if (changes.job === undefined) delete m.job;
+    });
+  },
+  async removeStaff(id) {
+    return mutate((db) => {
+      const m = db.staff.find((s) => s.id === id) ?? null;
+      if (db.salaryPayments.some((p) => p.staffId === id)) throw new FormError(HAS_PAYMENTS);
+      db.staff = db.staff.filter((s) => s.id !== id);
+      db.staffDays = db.staffDays.filter((d) => d.staffId !== id);
+      return m;
     });
   },
   async listPayments() {
@@ -121,6 +133,12 @@ const mongo: StaffStore = {
     const res = await (await collection("staff")).updateOne({ id }, job === undefined ? { $set: rest, $unset: { job: "" } } : { $set: { ...rest, job } });
     if (res.matchedCount === 0) throw new FormError("That staff member no longer exists.");
   },
+  async removeStaff(id) {
+    if (await (await collection("salaryPayments")).countDocuments({ staffId: id }, { limit: 1 })) throw new FormError(HAS_PAYMENTS);
+    const m = await (await collection("staff")).findOneAndDelete({ id }, { projection: { _id: 0 } });
+    await (await collection("staffDays")).deleteMany({ staffId: id });
+    return m;
+  },
   async listPayments() {
     return (await collection("salaryPayments")).find({}, NO_MONGO_ID).toArray();
   },
@@ -173,6 +191,7 @@ export async function listPayments(): Promise<SalaryPayment[]> {
 
 export const createStaff = (member: StaffMember) => store().createStaff(member);
 export const updateStaff = (id: string, changes: StaffChanges) => store().updateStaff(id, changes);
+export const removeStaff = (id: string) => store().removeStaff(id);
 export const listDays = (month: string) => store().listDays(month);
 export const setDays = (entry: StaffDays) => store().setDays(entry);
 export const recordPayment = (staffId: string, build: Build) => store().recordPayment(staffId, build);

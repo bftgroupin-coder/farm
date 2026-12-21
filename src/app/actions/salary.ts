@@ -35,6 +35,17 @@ export async function updateStaffMember(_prev: ActionState, fd: FormData): Promi
   return result;
 }
 
+/** Remove someone added by mistake. Refused while they have payments. */
+export async function removeStaffMember(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requireAuthority();
+  const result = await run(async () => {
+    const m = await staff.removeStaff(text(fd, "id", { required: true }));
+    return m ? `${m.name} removed from the payroll.` : "Removed.";
+  });
+  if (result.ok) redirect(returnTo(fd));
+  return result;
+}
+
 /** Days present for one person in one month, as the owner counts them. */
 export async function setStaffDays(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAuthority();
