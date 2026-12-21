@@ -17,7 +17,7 @@ function kpi(page: Page, label: string) {
 
 /** The links under "Needs attention" (each opens a cow). */
 function alerts(page: Page) {
-  return page.locator('main a[href^="/cows?cow="]');
+  return page.locator('main a[href^="/cows/"]');
 }
 
 function cowId(tag: string) {
@@ -76,11 +76,11 @@ test.describe("Dashboard with the demo farm", () => {
     await expect(links.nth(4)).toContainText(`Waiting on Suresh M. since ${shortDate(offered)}`);
   });
 
-  test("an alert opens that cow on the Cows page", async ({ page }) => {
+  test("an alert opens that cow's page", async ({ page }) => {
     await page.goto("/dashboard");
     await alerts(page).filter({ hasText: "C-027 · Ganga" }).click();
-    await expect(page).toHaveURL(new RegExp(`/cows\\?cow=${cowId("C-027")}$`));
-    await expect(page.getByRole("complementary", { name: "Selected cow" }).getByRole("heading", { name: "Ganga" })).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/cows/${cowId("C-027")}$`));
+    await expect(page.getByRole("heading", { level: 1, name: "Ganga" })).toBeVisible();
   });
 
   test("the milk chart has a bar for today's produced and supplied milk", async ({ page }) => {

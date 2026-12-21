@@ -6,6 +6,10 @@ const nextConfig: NextConfig = {
   ...(process.env.NEXT_DIST_DIR ? { distDir: process.env.NEXT_DIST_DIR } : {}),
   // ...and with their own tsconfig, which Next edits instead of tsconfig.json.
   ...(process.env.NEXT_TSCONFIG_PATH ? { typescript: { tsconfigPath: process.env.NEXT_TSCONFIG_PATH } } : {}),
+  // The PDF reports read their fonts from disk; ship them with those routes.
+  outputFileTracingIncludes: {
+    "/*/report": ["./src/lib/fonts/*.ttf"],
+  },
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {

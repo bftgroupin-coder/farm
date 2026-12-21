@@ -20,6 +20,7 @@ export function CowForm({
   today,
   closeHref,
   startPregnant = false,
+  asPage = false,
 }: {
   /** The cow to edit; leave out to add one. */
   cow?: Cow;
@@ -29,6 +30,8 @@ export function CowForm({
   closeHref?: string;
   /** Open with "Yes, pregnant" picked (from "Record pregnancy"). */
   startPregnant?: boolean;
+  /** The form is the whole page: its title is the page heading. */
+  asPage?: boolean;
 }) {
   const isAdd = !cow;
   const [state, formAction, pending] = useActionState(isAdd ? addCow : updateCow, {});
@@ -50,6 +53,7 @@ export function CowForm({
   }
 
   const id = (name: string) => `cow-form-${name}`;
+  const Title = asPage ? "h1" : "h2";
 
   return (
     <form onSubmit={submit} aria-label={isAdd ? "Add cow" : `Edit ${cow.name}`} className="flex flex-col gap-[22px]">
@@ -59,10 +63,10 @@ export function CowForm({
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-[13px] text-muted">{isAdd ? "New cow" : `${cow.tag} · ${cow.breed}`}</span>
-          <h2 className="text-[26px] font-semibold">{isAdd ? "Add cow" : `Edit ${cow.name}`}</h2>
+          <Title className={asPage ? "text-3xl font-semibold sm:text-[34px]" : "text-[26px] font-semibold"}>{isAdd ? "Add cow" : `Edit ${cow.name}`}</Title>
         </div>
         {closeHref ? (
-          <Link href={closeHref} scroll={false} className="btn-secondary btn-sm">
+          <Link href={closeHref} className="btn-secondary btn-sm">
             Cancel
           </Link>
         ) : null}
@@ -221,7 +225,7 @@ export function CowForm({
           {pending ? "Saving…" : isAdd ? "Save cow" : "Save changes"}
         </button>
         {closeHref ? (
-          <Link href={closeHref} scroll={false} className="btn-secondary flex-[1_1_120px]">
+          <Link href={closeHref} className="btn-secondary flex-[1_1_120px]">
             Cancel
           </Link>
         ) : null}

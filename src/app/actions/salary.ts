@@ -89,6 +89,35 @@ export async function payBalance(_prev: ActionState, fd: FormData): Promise<Acti
   });
 }
 
+/** Correct a payment (date, type, mode, amount, note). Its "Staff wages" expense follows. */
+export async function updateSalaryPayment(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requireAuthority();
+  return run(async () => {
+    const id = text(fd, "id", { required: true });
+    const type = oneOf(fd, "type", PAYMENT_TYPES);
+    const day = date(fd, "date", { required: true })!;
+    if (day > todayISO()) throw new FormError("The payment date can't be in the future.");
+    const mode = oneOf(fd, "mode", PAYMENT_MODES);
+    const amount = num(fd, "amount", { required: true, min: 1, max: 1e8 })!;
+    const note = optionalText(fd, "note", 160);
+    const members = await staff.listStaff();
+
+    const saved = await staff.updatePayment(id, (current, others) => {
+      const member = members.find((m) => m.id === current.staffId);
+      if (!member) throw new FormError("That staff member no longer exists.");
+      if (type !== "Bonus") {
+        const balance = balanceFor(member, others, day.slice(0, 7));
+        if (amount > balance) throw new FormError(`${member.name} has ${rupees(balance)} left to pay for that month.`);
+      }
+      const payment: SalaryPayment = { ...current, date: day, type, mode, amount };
+      if (note) payment.note = note;
+      else delete payment.note;
+      return { payment, description: `${type} — ${member.name}` };
+    });
+    return `${saved.type} of ${rupees(saved.amount)} updated.`;
+  });
+}
+
 export async function deleteSalaryPayment(fd: FormData) {
   await requireAuthority();
   await staff.removePayment(String(fd.get("id") ?? ""));

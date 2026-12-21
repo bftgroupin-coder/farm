@@ -91,6 +91,71 @@ export async function recordSales(batchId: string, sale: Omit<GoatSale, "weight"
   });
 }
 
+export interface GoatChanges {
+  tag: string;
+  purchaseWeight: number;
+  purchasePrice: number;
+  /** Only for a sold goat: the corrected sale. */
+  sale?: Pick<GoatSale, "date" | "weight" | "amount" | "buyer">;
+}
+
+/** Correct a goat's details (and its sale, if sold). Returns the goat as saved. */
+export async function updateGoat(goatId: string, changes: GoatChanges): Promise<Goat> {
+  return mutate((db) => {
+    const goat = db.goats.find((g) => g.id === goatId);
+    if (!goat) throw new FormError("That goat is no longer on the register. Reload the page.");
+    if (changes.tag !== goat.tag && db.goats.some((g) => g.id !== goat.id && g.tag === changes.tag)) {
+      throw new FormError(`${changes.tag} is already on the register. Use a different ID.`);
+    }
+    goat.tag = changes.tag;
+    goat.purchaseWeight = changes.purchaseWeight;
+    goat.purchasePrice = changes.purchasePrice;
+    if (goat.sale && changes.sale) {
+      if (changes.sale.date < goat.purchaseDate) throw new FormError(`${goat.tag} was bought on ${goat.purchaseDate}, after this sale date.`);
+      const { buyer, ...rest } = changes.sale;
+      goat.sale = { ...goat.sale, ...rest };
+      if (buyer) goat.sale.buyer = buyer;
+      else delete goat.sale.buyer;
+    }
+    return goat;
+  });
+}
+
+export interface BatchChanges {
+  name: string;
+  purchaseDate: string;
+  seller?: string;
+}
+
+/**
+ * Correct a batch's name, purchase date or seller. Its goats take the new
+ * date, and the new seller where they had the batch's old one.
+ */
+export async function updateBatch(batchId: string, changes: BatchChanges): Promise<GoatBatch> {
+  return mutate((db) => {
+    const batch = findBatch(db, batchId);
+    if (db.goatBatches.some((b) => b.id !== batch.id && b.name === changes.name)) {
+      throw new FormError(`There is already a batch called ${changes.name}. Choose another name.`);
+    }
+    const goats = db.goats.filter((g) => g.batchId === batch.id);
+    const firstSale = goats.map((g) => g.sale?.date).filter((d): d is string => !!d).sort()[0];
+    if (firstSale && changes.purchaseDate > firstSale) throw new FormError(`Goats from this batch were sold on ${firstSale}, so it must have been bought on or before then.`);
+
+    for (const g of goats) {
+      g.purchaseDate = changes.purchaseDate;
+      if (g.seller === batch.seller) {
+        if (changes.seller) g.seller = changes.seller;
+        else delete g.seller;
+      }
+    }
+    batch.name = changes.name;
+    batch.purchaseDate = changes.purchaseDate;
+    if (changes.seller) batch.seller = changes.seller;
+    else delete batch.seller;
+    return batch;
+  });
+}
+
 /** Put a sold goat back on the farm (for a sale entered by mistake). */
 export async function undoSale(goatId: string) {
   await mutate((db) => {

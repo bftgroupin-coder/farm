@@ -126,6 +126,50 @@ export async function recordGoatSales(_prev: ActionState, fd: FormData): Promise
   });
 }
 
+/** Correct one goat: its ID, purchase weight and price, and its sale if it was sold. */
+export async function updateGoat(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requireAuthority();
+  return run(async () => {
+    const goatId = text(fd, "goatId", { required: true });
+    const tag = normalizeTag(text(fd, "tag", { required: true }));
+    if (tag.length > 20) throw new FormError("Goat ID is too long.");
+    const field = (key: string) => String(fd.get(key) ?? "").trim();
+    const sold = fd.get("sold") === "yes";
+    const saleBuyer = sold ? optionalText(fd, "buyer", 80) : undefined;
+    const saved = await goatData.updateGoat(goatId, {
+      tag,
+      purchaseWeight: rowNumber(field("weight"), "weight", "Goat", { min: 0.5, max: 200 }),
+      purchasePrice: rowNumber(field("price"), "purchase price", "Goat", { min: 1, max: 1e7 }),
+      ...(sold
+        ? {
+            sale: {
+              date: pastDate(fd, "Sale date"),
+              weight: rowNumber(field("saleWeight"), "weight at sale", "Goat", { min: 0.5, max: 200 }),
+              amount: rowNumber(field("saleAmount"), "sale amount", "Goat", { min: 1, max: 1e7 }),
+              ...(saleBuyer ? { buyer: saleBuyer } : {}),
+            },
+          }
+        : {}),
+    });
+    return `${saved.tag} updated.`;
+  });
+}
+
+/** Correct a batch's name, purchase date or seller. */
+export async function updateGoatBatch(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requireAuthority();
+  return run(async () => {
+    const batchId = text(fd, "batchId", { required: true });
+    const seller = optionalText(fd, "seller", 80);
+    const saved = await goatData.updateBatch(batchId, {
+      name: text(fd, "batchName", { required: true, max: 40 }),
+      purchaseDate: pastDate(fd, "Purchase date"),
+      ...(seller ? { seller } : {}),
+    });
+    return `${saved.name} updated.`;
+  });
+}
+
 /** Put a sold goat back on the farm (for a sale entered by mistake). */
 export async function undoGoatSale(fd: FormData) {
   await requireAuthority();

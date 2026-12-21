@@ -21,6 +21,11 @@ export function NavLinks() {
     (a, b) => b.href.length - a.href.length,
   )[0]?.href;
 
+  return <NavLinkList active={active} />;
+}
+
+/** The menu links, with `active` marked as the current page (none when left out). */
+export function NavLinkList({ active }: { active?: string }) {
   return (
     <div className="flex flex-col gap-1">
       {LINKS.map((l) => {

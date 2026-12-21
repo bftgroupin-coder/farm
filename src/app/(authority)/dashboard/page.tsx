@@ -106,7 +106,7 @@ async function Dashboard() {
               {alerts.slice(0, MAX_ALERTS).map((a) => (
                 <li key={`${a.cow.id}-${a.tag}`}>
                   <Link
-                    href={`/cows?cow=${a.cow.id}`}
+                    href={`/cows/${a.cow.id}`}
                     className="flex items-start gap-3 rounded-[10px] bg-subtle p-3 text-ink no-underline hover:bg-line-soft hover:text-ink"
                   >
                     <Pill tone={a.tone}>{a.tag}</Pill>

@@ -1,7 +1,9 @@
 "use client";
 
 import { startTransition, useActionState, useEffect, useRef, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { saveMilk } from "@/app/actions/milk";
+import { milkQueries } from "@/lib/queries/milk";
 import { MILK_SESSIONS } from "@/lib/types";
 
 /**
@@ -28,9 +30,15 @@ export function MilkForm({
   const formRef = useRef<HTMLFormElement>(null);
   const rateRef = useRef<HTMLInputElement>(null);
 
+  const queryClient = useQueryClient();
+
   useEffect(() => {
-    if (state.ok) formRef.current?.reset();
-  }, [state]);
+    if (state.ok) {
+      formRef.current?.reset();
+      // Totals, the daily table and the day's entries all change.
+      void queryClient.invalidateQueries({ queryKey: milkQueries.all });
+    }
+  }, [state, queryClient]);
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();

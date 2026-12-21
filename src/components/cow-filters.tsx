@@ -1,57 +1,42 @@
 "use client";
 
-import Form from "next/form";
-import { useRef } from "react";
-
-/**
- * Search and filters for the herd. They live in the URL (?q=&status=&shed=),
- * so a filtered list can be shared or bookmarked. The selects apply on change;
- * the search box applies after a short pause in typing, or on Enter.
- */
-export function CowFilters({
-  q,
-  status,
-  shed,
-  statuses,
-  sheds,
-  cow,
-}: {
+export interface HerdFilters {
   q: string;
   status: string;
   shed: string;
+}
+
+/**
+ * Search and filters for the herd. The list filters as you type or pick; the
+ * values are also kept in the URL (?q=&status=&shed=) so a filtered list can
+ * be shared or bookmarked. Without JavaScript the form still submits to /cows.
+ */
+export function CowFilters({
+  value,
+  onChange,
+  statuses,
+  sheds,
+}: {
+  value: HerdFilters;
+  onChange: (next: HerdFilters) => void;
   statuses: readonly string[];
   sheds: string[];
-  cow?: string;
 }) {
-  const formRef = useRef<HTMLFormElement>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const submit = () => formRef.current?.requestSubmit();
+  const set = (patch: Partial<HerdFilters>) => onChange({ ...value, ...patch });
 
   return (
-    <Form ref={formRef} action="/cows" scroll={false} replace className="flex flex-wrap items-end gap-3" aria-label="Filter herd">
-      {cow ? <input type="hidden" name="cow" value={cow} /> : null}
+    <form action="/cows" onSubmit={(e) => e.preventDefault()} className="flex flex-wrap items-end gap-3" aria-label="Filter herd">
       <div className="flex flex-[2_1_260px] flex-col gap-1.5">
         <label htmlFor="cow-search" className="label">
           Search
         </label>
-        <input
-          id="cow-search"
-          name="q"
-          type="search"
-          defaultValue={q}
-          placeholder="Tag number or name"
-          className="input"
-          onChange={() => {
-            clearTimeout(timer.current);
-            timer.current = setTimeout(submit, 350);
-          }}
-        />
+        <input id="cow-search" name="q" type="search" value={value.q} placeholder="Tag number or name" className="input" onChange={(e) => set({ q: e.target.value })} />
       </div>
       <div className="flex flex-[1_1_180px] flex-col gap-1.5">
         <label htmlFor="cow-status" className="label">
           Health status
         </label>
-        <select id="cow-status" name="status" defaultValue={status} onChange={submit} className="input">
+        <select id="cow-status" name="status" value={value.status} onChange={(e) => set({ status: e.target.value })} className="input">
           <option value="">All</option>
           {statuses.map((s) => (
             <option key={s}>{s}</option>
@@ -62,7 +47,7 @@ export function CowFilters({
         <label htmlFor="cow-shed" className="label">
           Shed
         </label>
-        <select id="cow-shed" name="shed" defaultValue={shed} onChange={submit} className="input">
+        <select id="cow-shed" name="shed" value={value.shed} onChange={(e) => set({ shed: e.target.value })} className="input">
           <option value="">All sheds</option>
           {sheds.map((s) => (
             <option key={s}>{s}</option>
@@ -74,22 +59,11 @@ export function CowFilters({
           Apply
         </button>
       </noscript>
-      {q || status || shed ? (
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => {
-            const form = formRef.current;
-            if (!form) return;
-            for (const name of ["q", "status", "shed"]) {
-              (form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement).value = "";
-            }
-            submit();
-          }}
-        >
+      {value.q || value.status || value.shed ? (
+        <button type="button" className="btn-secondary" onClick={() => onChange({ q: "", status: "", shed: "" })}>
           Clear filters
         </button>
       ) : null}
-    </Form>
+    </form>
   );
 }

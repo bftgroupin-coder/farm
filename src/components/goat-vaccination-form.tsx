@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useActionState, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { startTransition, useActionState, useMemo, useState, type FormEvent } from "react";
 import { saveGoatVaccination } from "@/app/actions/goat-vaccinations";
 
 export interface FormBatch {
@@ -30,6 +30,7 @@ export function GoatVaccinationForm({
   vaccines,
   givers,
   planned,
+  asPage = false,
 }: {
   today: string;
   /** Batches with goats on the farm, newest first. */
@@ -39,21 +40,16 @@ export function GoatVaccinationForm({
   /** Vets and staff to suggest for "Given by". */
   givers: string[];
   planned?: PlannedDose;
+  /** The form is the whole page: its title is the page heading. */
+  asPage?: boolean;
 }) {
-  const formRef = useRef<HTMLFormElement>(null);
   const [mode, setMode] = useState<Mode>("given");
   const [batchId, setBatchId] = useState(planned?.batchId ?? batches[0]?.id ?? "");
   const [day, setDay] = useState(today);
   // Goats left out (sick, pregnant…). Everyone else is ticked.
   const [leftOut, setLeftOut] = useState<Set<string>>(() => new Set());
-  const [state, formAction, pending] = useActionState<{ ok?: boolean; error?: string; message?: string }, FormData>(async (prev, fd) => {
-    const result = await saveGoatVaccination(prev, fd);
-    if (result.ok) {
-      setLeftOut(new Set());
-      setDay(today);
-    }
-    return result;
-  }, {});
+  // Once saved, the action goes back to the schedule with its message.
+  const [state, formAction, pending] = useActionState(saveGoatVaccination, {});
 
   const batch = batches.find((b) => b.id === batchId);
   // Goats in the batch on the date given; a goat sold that day still counts.
@@ -63,16 +59,6 @@ export function GoatVaccinationForm({
   );
   const allIds = useMemo(() => goats.map((g) => g.id), [goats]);
   const ticked = allIds.filter((id) => !leftOut.has(id));
-
-  // Clear the typed fields once saved. (Not form.reset(): that would also snap
-  // the batch select, which React controls, back to its first option.)
-  useEffect(() => {
-    if (!state.ok || !formRef.current) return;
-    for (const name of ["vaccine", "cost", "nextDue"]) {
-      const el = formRef.current.elements.namedItem(name);
-      if (el instanceof HTMLInputElement) el.value = "";
-    }
-  }, [state]);
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -88,10 +74,13 @@ export function GoatVaccinationForm({
       return next;
     });
 
+  const Title = asPage ? "h1" : "h2";
+  const titleClass = asPage ? "text-3xl font-semibold sm:text-[34px]" : "text-xl font-semibold";
+
   if (!batches.length && !planned) {
     return (
       <div className="flex flex-col gap-3">
-        <h2 className="text-xl font-semibold">Record vaccination</h2>
+        <Title className={titleClass}>Record vaccination</Title>
         <p className="text-sm text-muted">
           There are no goats on the farm. <Link href="/goats">Add a batch</Link> first.
         </p>
@@ -102,11 +91,11 @@ export function GoatVaccinationForm({
   const giving = planned || mode === "given";
 
   return (
-    <form ref={formRef} onSubmit={submit} aria-label={planned ? "Mark dose done" : "Record vaccination"} className="flex flex-col gap-3.5">
+    <form onSubmit={submit} aria-label={planned ? "Mark dose done" : "Record vaccination"} className="flex flex-col gap-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-semibold">{planned ? "Mark dose done" : "Record vaccination"}</h2>
+        <Title className={titleClass}>{planned ? "Mark dose done" : "Record vaccination"}</Title>
         {planned ? (
-          <Link href="/goats/vaccination" scroll={false} className="text-sm">
+          <Link href="/goats/vaccination" className="text-sm">
             Cancel
           </Link>
         ) : (
@@ -242,8 +231,6 @@ export function GoatVaccinationForm({
       <p aria-live="polite" className="text-sm empty:hidden">
         {state.error ? (
           <span className="block rounded-lg bg-bad-bg px-3 py-2 text-bad-fg">{state.error}</span>
-        ) : state.ok && state.message ? (
-          <span className="block rounded-lg bg-ok-bg px-3 py-2 text-ok-fg">{state.message}</span>
         ) : null}
       </p>
 

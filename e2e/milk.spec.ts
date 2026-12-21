@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { addDays, formMessage, readFarm, resetFarm, todayISO, updateFarm, freshFarmForEachFile } from "./support/farm";
+import { pdfLines } from "./support/pdf-text";
 
 freshFarmForEachFile();
 
@@ -73,7 +74,7 @@ test.describe("Milk Production: summary and records", () => {
     const t = totals(today, today);
     await page.goto("/milk");
     const row = dailyTable(page).getByRole("row").filter({ has: page.getByRole("link", { name: `${shortDate(today)}: show entries` }) });
-    await expect(row.getByRole("link")).toHaveText("Today");
+    await expect(row.getByRole("link", { name: `${shortDate(today)}: show entries` })).toHaveText("Today");
     await expect(row.getByRole("cell").nth(0)).toHaveText(L(t.morning));
     await expect(row.getByRole("cell").nth(1)).toHaveText(L(t.evening));
     await expect(row.getByRole("cell").nth(2)).toHaveText(L(t.produced));
@@ -336,7 +337,8 @@ test.describe("Milk Production: deleting entries", () => {
     await item.getByRole("button", { name: "Yes, delete it" }).click();
 
     await expect(entries.getByText(`Morning milking · ${L(morning.litres)}`)).toHaveCount(0);
-    expect(readFarm().milk.find((m) => m.id === morning.id)).toBeUndefined();
+    // The entry leaves the list at once; the file is written when the server answers.
+    await expect.poll(() => readFarm().milk.find((m) => m.id === morning.id)).toBeUndefined();
 
     // With the morning gone, the form offers it again and accepts it.
     await page.goto(`/milk?day=${today}`);
@@ -360,7 +362,7 @@ test.describe("Milk Production: deleting entries", () => {
 
     await expect(entries.getByText("Supply to Dairy collection centre")).toHaveCount(0);
     await expect(kpi(page, "Supply income")).toHaveText("₹0");
-    expect(readFarm().supply.find((s) => s.id === supply.id)).toBeUndefined();
+    await expect.poll(() => readFarm().supply.find((s) => s.id === supply.id)).toBeUndefined();
   });
 
   test("a day with nothing recorded says so", async ({ page }) => {
@@ -370,59 +372,146 @@ test.describe("Milk Production: deleting entries", () => {
   });
 });
 
-test.describe("Milk Production: CSV export", () => {
+test.describe("Milk Production: PDF export", () => {
   test.beforeAll(() => resetFarm());
 
-  /** The CSV's rows, split on commas (the milk report has no quoted cells). */
-  const parse = (body: string) =>
-    body
-      .replace(/^﻿/, "")
-      .split("\r\n")
-      .filter((l, i, all) => i < all.length - 1)
-      .map((l) => l.split(","));
+  const short = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+  const long = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const n = (x: number) => (Math.round(x * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  const inr = (x: number) => "₹" + (Math.round(x * 100) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+  /** The report's day lines: the ones that start with a date. */
+  const dayLines = (lines: string[]) => lines.filter((l) => /^\d{1,2} [A-Z][a-z]{2} \|/.test(l));
 
-  test("the Export link downloads the week as a CSV", async ({ page }) => {
+  test("the Export link downloads the week as a PDF", async ({ page }) => {
     const today = todayISO();
     const from = addDays(today, -6);
     await page.goto("/milk");
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Export" }).click()]);
-    expect(download.suggestedFilename()).toBe(`milk-${from}-to-${today}.csv`);
+    expect(download.suggestedFilename()).toBe(`milk-${from}-to-${today}.pdf`);
   });
 
-  test("the week's CSV has a title, header, one row per day and a total", async ({ page }) => {
+  test("the week's PDF has a title, header, one row per day and a total", async ({ page }) => {
     const today = todayISO();
     const from = addDays(today, -6);
     const res = await page.request.get("/milk/report?period=week");
     expect(res.status()).toBe(200);
-    expect(res.headers()["content-type"]).toBe("text/csv; charset=utf-8");
-    expect(res.headers()["content-disposition"]).toBe(`attachment; filename="milk-${from}-to-${today}.csv"`);
+    expect(res.headers()["content-type"]).toBe("application/pdf");
+    expect(res.headers()["content-disposition"]).toBe(`attachment; filename="milk-${from}-to-${today}.pdf"`);
 
-    const body = await res.text();
-    expect(body.charCodeAt(0)).toBe(0xfeff);
-    const rows = parse(body);
-    expect(rows[0]![0]).toBe(`Milk production · Last 7 days (${from} to ${today})`);
-    expect(rows[2]).toEqual(["Date", "Morning (L)", "Evening (L)", "Total (L)", "Supplied to", "Supplied (L)", "Amount (₹)"]);
+    const lines = await pdfLines(await res.body());
+    expect(lines).toContain("Milk production");
+    expect(lines).toContain(`Last 7 days · ${long(from)} to ${long(today)}`);
+    expect(lines).toContain("Date | Morning (L) | Evening (L) | Total (L) | Supplied to | Supplied (L) | Amount");
 
-    const days = rows.slice(3, 10);
-    expect(days.map((r) => r[0])).toEqual(Array.from({ length: 7 }, (_, i) => addDays(from, i)));
+    const days = dayLines(lines);
+    expect(days.map((r) => r.split(" | ")[0])).toEqual(Array.from({ length: 7 }, (_, i) => short(addDays(from, i))));
     const t = totals(today, today);
-    expect(days[6]).toEqual([today, String(t.morning), String(t.evening), String(t.produced), "Dairy collection centre", String(t.supplied), String(t.income)]);
+    expect(days[6]).toBe([short(today), n(t.morning), n(t.evening), n(t.produced), "Dairy collection centre", n(t.supplied), inr(t.income)].join(" | "));
 
     const week = totals(from, today);
-    expect(rows.at(-1)).toEqual(["Total", String(week.morning), String(week.evening), String(week.produced), "", String(week.supplied), String(week.income)]);
+    expect(lines).toContain(["Total", n(week.morning), n(week.evening), n(week.produced), n(week.supplied), inr(week.income)].join(" | "));
+    expect(lines).toContain([`${n(week.produced)} L`, `${n(week.supplied)} L`, inr(week.income)].join(" | "));
   });
 
   test("the period follows the page: today and month", async ({ page }) => {
     const today = todayISO();
-    const todayCsv = parse(await (await page.request.get("/milk/report?period=today")).text());
-    expect(todayCsv.slice(3, -2)).toHaveLength(1);
+    const todayPdf = await pdfLines(await (await page.request.get("/milk/report?period=today")).body());
+    expect(dayLines(todayPdf)).toHaveLength(1);
+    expect(todayPdf).toContain(long(today));
 
     const res = await page.request.get("/milk/report?period=month");
-    expect(res.headers()["content-disposition"]).toContain(`milk-${today.slice(0, 7)}-01-to-${today}.csv`);
-    const monthCsv = parse(await res.text());
-    expect(monthCsv.slice(3, -2)).toHaveLength(Number(today.slice(8, 10)));
+    expect(res.headers()["content-disposition"]).toContain(`milk-${today.slice(0, 7)}-01-to-${today}.pdf`);
+    expect(dayLines(await pdfLines(await res.body()))).toHaveLength(Number(today.slice(8, 10)));
 
     await page.goto("/milk?period=month");
     await expect(page.getByRole("link", { name: "Export" })).toHaveAttribute("href", "/milk/report?period=month");
+  });
+});
+
+test.describe("Milk Production: quick switching", () => {
+  test.beforeAll(() => resetFarm());
+
+  test("period tabs and days open without loading the page again", async ({ page }) => {
+    const today = todayISO();
+    await page.goto("/milk");
+    await page.waitForLoadState("networkidle");
+    const pageLoads: string[] = [];
+    page.on("request", (r) => {
+      if (r.resourceType() === "document") pageLoads.push(r.url());
+    });
+
+    await page.getByRole("navigation", { name: "Period" }).getByRole("link", { name: "Month" }).click();
+    await expect(page).toHaveURL(/\/milk\?period=month$/);
+    const month = totals(`${today.slice(0, 7)}-01`, today);
+    await expect(kpi(page, "Produced")).toHaveText(L(month.produced));
+
+    await page.getByRole("link", { name: `View entries on ${shortDate(today)}` }).click();
+    await expect(page).toHaveURL(new RegExp(`/milk\\?period=month&day=${today}$`));
+    await expect(page.getByRole("region", { name: `Entries on ${shortDate(today)}` })).toContainText("Morning milking");
+
+    await page.goBack();
+    await expect(page).toHaveURL(/\/milk\?period=month$/);
+    await expect(page.getByRole("region", { name: `Entries on ${shortDate(today)}` })).toHaveCount(0);
+    expect(pageLoads).toEqual([]);
+  });
+
+  test("the milk data needs the owner to be logged in, and checks its inputs", async ({ page, playwright, baseURL }) => {
+    const anon = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+    expect((await anon.get("/api/milk?period=week")).status()).toBe(401);
+    expect((await anon.get(`/api/milk/day?date=${todayISO()}`)).status()).toBe(401);
+    await anon.dispose();
+    expect((await page.request.get("/api/milk?period=year")).status()).toBe(400);
+    expect((await page.request.get(`/api/milk/day?date=${addDays(todayISO(), 2)}`)).status()).toBe(400);
+    expect((await page.request.get("/api/milk?period=week")).status()).toBe(200);
+  });
+});
+
+test.describe("Milk Production: editing entries", () => {
+  test.beforeEach(() => resetFarm());
+
+  test("Edit corrects a milking's litres and fat; totals follow", async ({ page }) => {
+    const today = todayISO();
+    const morning = readFarm().milk.find((m) => m.date === today && m.session === "Morning")!;
+    await page.goto(`/milk?day=${today}`);
+    const entries = page.getByRole("region", { name: `Entries on ${shortDate(today)}` });
+    await entries.getByRole("button", { name: `Edit Morning milking · ${L(morning.litres)}` }).click();
+    const form = entries.getByRole("form", { name: "Edit Morning milking" });
+    await form.getByLabel("Litres").fill("150");
+    await form.getByLabel("Fat %").fill("4.2");
+    await form.getByRole("button", { name: "Save changes" }).click();
+
+    await expect(entries.getByText(`Morning milking · ${L(150)}`)).toBeVisible();
+    expect(readFarm().milk.find((m) => m.id === morning.id)).toMatchObject({ litres: 150, fat: 4.2 });
+    const week = totals(addDays(today, -6), today);
+    await expect(kpi(page, "Produced")).toHaveText(L(week.produced));
+  });
+
+  test("a milking can't be moved onto a session already recorded", async ({ page }) => {
+    const today = todayISO();
+    const db = readFarm();
+    const morning = db.milk.find((m) => m.date === today && m.session === "Morning")!;
+    test.skip(!db.milk.some((m) => m.date === today && m.session === "Evening"), "needs both sessions today");
+    await page.goto(`/milk?day=${today}`);
+    const entries = page.getByRole("region", { name: `Entries on ${shortDate(today)}` });
+    await entries.getByRole("button", { name: `Edit Morning milking · ${L(morning.litres)}` }).click();
+    const form = entries.getByRole("form", { name: "Edit Morning milking" });
+    await form.getByLabel("Session").selectOption("Evening");
+    await form.getByRole("button", { name: "Save changes" }).click();
+    await expect(form.getByText("Evening milk for that day is already recorded. Change that entry instead.")).toBeVisible();
+  });
+
+  test("Edit corrects a supply's buyer, litres and rate", async ({ page }) => {
+    const today = todayISO();
+    const supply = readFarm().supply.find((s) => s.date === today)!;
+    await page.goto(`/milk?day=${today}`);
+    const entries = page.getByRole("region", { name: `Entries on ${shortDate(today)}` });
+    await entries.getByRole("button", { name: `Edit Supply to ${supply.buyer} · ${L(supply.litres)}` }).click();
+    const form = entries.getByRole("form", { name: `Edit supply to ${supply.buyer}` });
+    await form.getByLabel("Buyer").fill("Village dairy");
+    await form.getByLabel("Rate (₹ / L)").fill("50");
+    await form.getByRole("button", { name: "Save changes" }).click();
+
+    await expect(entries.getByText(`Supply to Village dairy · ${L(supply.litres)}`)).toBeVisible();
+    expect(readFarm().supply.find((s) => s.id === supply.id)).toMatchObject({ buyer: "Village dairy", rate: 50 });
   });
 });

@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { requireAuthority } from "@/lib/auth";
-import { removeMilk, removeSupply, saveMilkEntry } from "@/lib/data/milk";
+import { removeMilk, removeSupply, saveMilkEntry, updateMilk, updateSupply } from "@/lib/data/milk";
 import { formatDate, todayISO } from "@/lib/dates";
 import { date, FormError, num, oneOf, text } from "@/lib/form";
 import { litres } from "@/lib/format";
@@ -60,4 +60,24 @@ export async function deleteMilkEntry(fd: FormData) {
   if (fd.get("kind") === "supply") await removeSupply(id);
   else await removeMilk(id);
   revalidatePath("/", "layout");
+}
+
+/** Correct a saved milking (session, litres, fat) or supply (buyer, litres, rate). */
+export async function updateMilkEntry(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  await requireAuthority();
+  return run(async () => {
+    const id = text(fd, "id", { required: true });
+    if (fd.get("kind") === "supply") {
+      const buyer = text(fd, "buyer", { required: true, max: 80 });
+      const supplied = num(fd, "litres", { required: true, min: 0.1, max: 10000 })!;
+      const rate = num(fd, "rate", { required: true, min: 0, max: 1000 })!;
+      await updateSupply(id, { buyer, litres: supplied, rate });
+      return `Supply to ${buyer} updated.`;
+    }
+    const session = oneOf(fd, "session", MILK_SESSIONS);
+    await updateMilk(id, { session, litres: num(fd, "litres", { required: true, min: 0.1, max: 10000 })!, fat: num(fd, "fat", { min: 0.1, max: 15 }) }, (others) => {
+      if (others.some((m) => m.session === session)) throw new FormError(`${session} milk for that day is already recorded. Change that entry instead.`);
+    });
+    return `${session} milking updated.`;
+  });
 }

@@ -1,20 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { deleteGoatVaccination } from "@/app/actions/goat-vaccinations";
 import { SubmitButton } from "@/components/action-form";
-import { GoatVaccinationForm, type FormBatch } from "@/components/goat-vaccination-form";
+import { ClickableRow } from "@/components/row-link";
 import { Card, Kpi, PageSkeleton, Pill, type PillTone } from "@/components/ui";
 import { requireAuthority } from "@/lib/auth";
 import { listGoatVaccinations } from "@/lib/data/goat-vaccinations";
 import { listBatches, listGoats } from "@/lib/data/goats";
-import { listStaff } from "@/lib/data/staff";
 import { formatDate, todayISO } from "@/lib/dates";
-import { dueLabel } from "@/lib/farm";
 import { rupees } from "@/lib/format";
 import { VACCINE_STATUS_LABEL, VACCINE_STATUSES, vaccineDate, vaccineStatus, type VaccineStatus } from "@/lib/goat-vaccination";
-import { GOAT_VACCINES, type GoatBatch, type GoatVaccination } from "@/lib/types";
+import type { GoatBatch, GoatVaccination } from "@/lib/types";
 
 export const metadata: Metadata = { title: "Goat Vaccination" };
 
@@ -44,7 +43,7 @@ async function Vaccination({ searchParams }: { searchParams: PageProps<"/goats/v
   await requireAuthority();
   // Overdue and due this week depend on the date.
   await connection();
-  const [vaccinations, batches, goats, staff, params] = await Promise.all([listGoatVaccinations(), listBatches(), listGoats(), listStaff(), searchParams]);
+  const [vaccinations, batches, goats, params] = await Promise.all([listGoatVaccinations(), listBatches(), listGoats(), searchParams]);
   const today = todayISO();
   const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
@@ -57,7 +56,9 @@ async function Vaccination({ searchParams }: { searchParams: PageProps<"/goats/v
   const filter = (VACCINE_STATUSES as readonly string[]).includes(one(params.filter)) ? (one(params.filter) as VaccineStatus) : null;
   const rows = filter ? all.filter((r) => r.status === filter) : all;
   const count = (s: VaccineStatus) => all.filter((r) => r.status === s).length;
-  const planned = all.find((r) => r.v.id === one(params.do) && r.status !== "done");
+  // Old links (?do=…) open the dose's own Mark done page now.
+  if (one(params.do)) redirect(`/goats/vaccination/${encodeURIComponent(one(params.do))}/done`);
+  const saved = one(params.saved).slice(0, 300);
 
   const overdue = all.filter((r) => r.status === "overdue");
   const due = all.filter((r) => r.status === "due");
@@ -66,15 +67,6 @@ async function Vaccination({ searchParams }: { searchParams: PageProps<"/goats/v
   const name = (r: Row) => r.batch?.name ?? "Deleted batch";
 
   const batchesOnFarm = batches.filter((b) => onFarm(b.id) > 0);
-  const formBatches: FormBatch[] = batches
-    .filter((b) => onFarm(b.id) > 0 || b.id === planned?.v.batchId)
-    .map((b) => ({
-      id: b.id,
-      name: b.name,
-      goats: goats.filter((g) => g.batchId === b.id).map((g) => ({ id: g.id, tag: g.tag, purchaseDate: g.purchaseDate, ...(g.sale ? { soldOn: g.sale.date } : {}) })),
-    }));
-  const vaccines = [...new Set([...GOAT_VACCINES, ...vaccinations.map((v) => v.vaccine)])];
-  const givers = [...new Set([...vaccinations.flatMap((v) => (v.given?.by ? [v.given.by] : [])), ...staff.filter((s) => s.active).map((s) => s.name)])];
 
   const href = (f: VaccineStatus | null, extra: Record<string, string> = {}) => {
     const q = new URLSearchParams(extra);
@@ -91,10 +83,21 @@ async function Vaccination({ searchParams }: { searchParams: PageProps<"/goats/v
           </span>
           <h1 className="text-3xl font-semibold sm:text-[34px]">Goat vaccination</h1>
         </div>
-        <Link href="/goats" className="btn-secondary">
-          View goat batches
-        </Link>
+        <div className="flex flex-wrap gap-3">
+          <Link href="/goats" className="btn-secondary">
+            View goat batches
+          </Link>
+          <Link href="/goats/vaccination/new" className="btn-primary">
+            Record vaccination
+          </Link>
+        </div>
       </header>
+
+      {saved ? (
+        <p role="status" className="rounded-xl bg-ok-bg px-4 py-3 text-sm text-ok-fg">
+          {saved}
+        </p>
+      ) : null}
 
       <section aria-label="Vaccination summary" className="stat-grid">
         <Kpi
@@ -117,79 +120,67 @@ async function Vaccination({ searchParams }: { searchParams: PageProps<"/goats/v
         <Kpi label="Next due" value={nextUp ? formatDate(nextUp.v.due!) : "—"} sub={nextUp ? `${name(nextUp)} · ${nextUp.v.vaccine}` : "Nothing planned"} />
       </section>
 
-      <div className="flex flex-wrap items-start gap-5">
-        <Card aria-label="Vaccination schedule" className="min-w-0 flex-[3_1_540px] overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-5">
-            <h2 className="text-xl font-semibold">Schedule by batch</h2>
-            <nav aria-label="Filter by status" className="flex flex-wrap gap-1 rounded-[10px] bg-track p-1">
-              {([null, ...VACCINE_STATUSES] as const).map((f) => {
-                const on = f === filter;
-                return (
-                  <Link
-                    key={f ?? "all"}
-                    href={href(f)}
-                    scroll={false}
-                    aria-current={on ? "page" : undefined}
-                    className={`flex min-h-9 items-center rounded-lg px-3 text-[13px] no-underline ${
-                      on ? "bg-surface font-semibold text-ink shadow-sm hover:text-ink" : "font-medium text-muted hover:text-ink"
-                    }`}
-                  >
-                    {f ? FILTER_LABEL[f] : "All"} · {f ? count(f) : all.length}
-                  </Link>
-                );
-              })}
-            </nav>
+      <Card aria-label="Vaccination schedule" className="min-w-0 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-5">
+          <h2 className="text-xl font-semibold">Schedule by batch</h2>
+          <nav aria-label="Filter by status" className="flex flex-wrap gap-1 rounded-[10px] bg-track p-1">
+            {([null, ...VACCINE_STATUSES] as const).map((f) => {
+              const on = f === filter;
+              return (
+                <Link
+                  key={f ?? "all"}
+                  href={href(f)}
+                  scroll={false}
+                  aria-current={on ? "page" : undefined}
+                  className={`flex min-h-9 items-center rounded-lg px-3 text-[13px] no-underline ${
+                    on ? "bg-surface font-semibold text-ink shadow-sm hover:text-ink" : "font-medium text-muted hover:text-ink"
+                  }`}
+                >
+                  {f ? FILTER_LABEL[f] : "All"} · {f ? count(f) : all.length}
+                </Link>
+              );
+            })}
+          </nav>
+        </div>
+        {rows.length ? (
+          <div className="relative overflow-x-auto">
+            <table className="w-full min-w-[760px] border-collapse text-sm">
+              <thead>
+                <tr className="bg-subtle">
+                  <th scope="col" className="th">Batch</th>
+                  <th scope="col" className="th">Vaccine</th>
+                  <th scope="col" className="th">Date</th>
+                  <th scope="col" className="th">Goats</th>
+                  <th scope="col" className="th">Status</th>
+                  <th scope="col" className="th">
+                    <span className="sr-only">Actions</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <ScheduleRow key={r.v.id} row={r} name={name(r)} today={today} doHref={`/goats/vaccination/${r.v.id}/done`} />
+                ))}
+              </tbody>
+            </table>
           </div>
-          {rows.length ? (
-            <div className="relative overflow-x-auto">
-              <table className="w-full min-w-[760px] border-collapse text-sm">
-                <thead>
-                  <tr className="bg-subtle">
-                    <th scope="col" className="th">Batch</th>
-                    <th scope="col" className="th">Vaccine</th>
-                    <th scope="col" className="th">Date</th>
-                    <th scope="col" className="th">Goats</th>
-                    <th scope="col" className="th">Status</th>
-                    <th scope="col" className="th">
-                      <span className="sr-only">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <ScheduleRow key={r.v.id} row={r} name={name(r)} today={today} doHref={href(filter, { do: r.v.id })} picked={r.v.id === planned?.v.id} />
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <p className="px-6 pb-6 text-sm text-muted">
-              {all.length ? "Nothing in this list." : "No vaccinations yet. Record one given, or plan the next one, with the form."}
-            </p>
-          )}
-        </Card>
-
-        <Card className={`min-w-0 flex-[2_1_320px] p-6 ${planned ? "border-2 border-brand shadow-[0_0_0_4px_var(--color-ok-bg)]" : ""}`}>
-          <GoatVaccinationForm
-            key={planned?.v.id ?? "new"}
-            today={today}
-            batches={formBatches}
-            vaccines={vaccines}
-            givers={givers}
-            planned={planned ? { id: planned.v.id, batchId: planned.v.batchId, vaccine: planned.v.vaccine, dueText: dueLabel(planned.v.due!, today) } : undefined}
-          />
-        </Card>
-      </div>
+        ) : (
+          <p className="px-6 pb-6 text-sm text-muted">
+            {all.length ? "Nothing in this list." : "No vaccinations yet. Use Record vaccination to record one given, or plan the next one."}
+          </p>
+        )}
+      </Card>
     </>
   );
 }
 
-function ScheduleRow({ row: r, name, today, doHref, picked }: { row: Row; name: string; today: string; doHref: string; picked: boolean }) {
+function ScheduleRow({ row: r, name, today, doHref }: { row: Row; name: string; today: string; doHref: string }) {
   const g = r.v.given;
   const sub = [g?.by, g?.cost ? rupees(g.cost) : null].filter(Boolean).join(" · ");
   const when = g ? `Given ${longDate(g.date, today)}` : `Due ${longDate(r.v.due!, today)}`;
-  return (
-    <tr className={`border-t border-line-soft align-top ${picked ? "bg-[#eef6ec]" : ""}`}>
+  const rowClass = "border-t border-line-soft align-top";
+  const cells = (
+    <>
       <th scope="row" className="td text-left font-semibold">{name}</th>
       <td className="td">
         <span className="flex flex-col gap-0.5">
@@ -205,7 +196,7 @@ function ScheduleRow({ row: r, name, today, doHref, picked }: { row: Row; name: 
       <td className="px-4 py-2 text-right">
         <div className="flex flex-col items-end gap-1.5">
           {!g && r.batch ? (
-            <Link href={doHref} scroll={false} aria-label={`Mark ${r.v.vaccine} for ${name} as done`} className="btn-secondary btn-sm whitespace-nowrap">
+            <Link href={doHref} aria-label={`Mark ${r.v.vaccine} for ${name} as done`} className="btn-secondary btn-sm whitespace-nowrap">
               Mark done
             </Link>
           ) : null}
@@ -223,7 +214,15 @@ function ScheduleRow({ row: r, name, today, doHref, picked }: { row: Row; name: 
           </details>
         </div>
       </td>
-    </tr>
+    </>
+  );
+  // A planned dose opens its Mark done page; a given one has nothing to open.
+  return !g && r.batch ? (
+    <ClickableRow href={doHref} scroll className={rowClass}>
+      {cells}
+    </ClickableRow>
+  ) : (
+    <tr className={rowClass}>{cells}</tr>
   );
 }
 

@@ -82,8 +82,8 @@ export async function saveGoatVaccination(_prev: ActionState, fd: FormData): Pro
       next ? ` Next dose planned for ${formatDate(next.due!)}.` : "",
     ].join("");
   });
-  // Leave the "Mark done" view once that dose is saved.
-  if (result.ok && plannedId) redirect("/goats/vaccination");
+  // Back to the schedule, which shows what was saved.
+  if (result.ok) redirect(`/goats/vaccination?saved=${encodeURIComponent(result.message ?? "Saved.")}`);
   return result;
 }
 

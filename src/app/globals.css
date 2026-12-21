@@ -107,3 +107,10 @@
 input::-ms-reveal {
   display: none;
 }
+
+/* Required fields: a red star after the label of any field whose input is required. */
+.label:has(~ :required, ~ * :required)::after {
+  content: " *";
+  content: " *" / "";
+  color: var(--color-bad-fg, #b42318);
+}

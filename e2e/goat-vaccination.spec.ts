@@ -11,11 +11,15 @@ freshFarmForEachFile();
 test.beforeEach(() => resetFarm());
 
 const URL = "/goats/vaccination";
+/** The Record vaccination page (record a dose given, or plan one). */
+const NEW = "/goats/vaccination/new";
 const batch2 = () => readFarm().goatBatches.find((b) => b.name === "Batch 2")!;
 const shortDate = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 
 const form = (page: Page) => page.getByRole("form", { name: "Record vaccination" });
 const message = (page: Page, name = "Record vaccination") => page.getByRole("form", { name }).locator("p[aria-live=polite]").last();
+/** The note at the top of the schedule after saving. */
+const saved = (page: Page) => page.locator("main p[role=status]").filter({ visible: true });
 const kpi = (page: Page, label: string) => page.getByRole("region", { name: "Vaccination summary" }).locator(".card", { has: page.getByText(label, { exact: true }) });
 const schedule = (page: Page) => page.getByRole("region", { name: "Vaccination schedule" });
 const scheduleRows = (page: Page) => schedule(page).locator("tbody tr");
@@ -46,7 +50,13 @@ test.describe("Empty schedule", () => {
     await expect(kpi(page, "Due this week")).toContainText("Nothing due");
     await expect(kpi(page, "Done this month")).toContainText("0 goats vaccinated");
     await expect(kpi(page, "Next due")).toContainText("Nothing planned");
-    await expect(schedule(page)).toContainText("No vaccinations yet. Record one given, or plan the next one, with the form.");
+    await expect(schedule(page)).toContainText("No vaccinations yet. Use Record vaccination to record one given, or plan the next one.");
+    await expect(page.getByRole("form", { name: "Record vaccination" })).toHaveCount(0);
+
+    // Record vaccination opens its own page.
+    await page.getByRole("link", { name: "Record vaccination" }).click();
+    await expect(page).toHaveURL(/\/goats\/vaccination\/new$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Record vaccination" })).toBeVisible();
 
     // Only batches with goats on the farm can be picked.
     const options = await form(page).getByLabel("Batch").locator("option").allTextContents();
@@ -68,6 +78,7 @@ test.describe("Empty schedule", () => {
     });
     await page.goto(URL);
     await expect(page.getByText("0 batches · 0 goats on farm")).toBeVisible();
+    await page.goto(NEW);
     await expect(page.getByText("There are no goats on the farm.")).toBeVisible();
     await page.getByRole("link", { name: "Add a batch" }).click();
     await expect(page).toHaveURL(/\/goats$/);
@@ -77,7 +88,7 @@ test.describe("Empty schedule", () => {
 test.describe("Recording a dose given", () => {
   test("saves the ticked goats, adds the cost to Expenses and plans the next dose", async ({ page }) => {
     const next = addDays(todayISO(), 30);
-    await page.goto(URL);
+    await page.goto(NEW);
     const f = form(page);
     await f.getByLabel("Vaccine").fill("PPR");
     await f.getByRole("checkbox", { name: "G003" }).uncheck();
@@ -87,11 +98,9 @@ test.describe("Recording a dose given", () => {
     await f.getByLabel("Next dose due (optional)").fill(next);
     await f.getByRole("button", { name: "Save vaccination" }).click();
 
-    await expect(message(page)).toHaveText(`PPR saved for 4 of 5 goats in Batch 2. Cost added to Expenses. Next dose planned for ${shortDate(next)}.`);
-    // The typed fields clear and every goat is ticked again.
-    await expect(f.getByLabel("Vaccine")).toHaveValue("");
-    await expect(f.getByLabel("Cost (₹)")).toHaveValue("");
-    await expect(f.getByText("5 of 5 ticked")).toBeVisible();
+    // Back on the schedule, which says what was saved.
+    await expect(page).toHaveURL(/\/goats\/vaccination\?saved=/);
+    await expect(saved(page)).toHaveText(`PPR saved for 4 of 5 goats in Batch 2. Cost added to Expenses. Next dose planned for ${shortDate(next)}.`);
 
     await expect(scheduleRows(page)).toHaveCount(2);
     // The planned next dose comes first, then the dose given.
@@ -126,11 +135,11 @@ test.describe("Recording a dose given", () => {
   });
 
   test("a dose with no cost or next date adds nothing else", async ({ page }) => {
-    await page.goto(URL);
+    await page.goto(NEW);
     const before = readFarm().expenses.length;
     await form(page).getByLabel("Vaccine").fill("Deworming");
     await form(page).getByRole("button", { name: "Save vaccination" }).click();
-    await expect(message(page)).toHaveText("Deworming saved for 5 of 5 goats in Batch 2.");
+    await expect(saved(page)).toHaveText("Deworming saved for 5 of 5 goats in Batch 2.");
     const db = readFarm();
     expect(db.goatVaccinations).toHaveLength(1);
     expect(db.goatVaccinations[0]!.given).not.toHaveProperty("cost");
@@ -138,7 +147,7 @@ test.describe("Recording a dose given", () => {
   });
 
   test("Untick all disables saving; Tick all brings everyone back", async ({ page }) => {
-    await page.goto(URL);
+    await page.goto(NEW);
     const f = form(page);
     await f.getByRole("button", { name: "Untick all" }).click();
     await expect(f.getByText("0 of 5 ticked")).toBeVisible();
@@ -152,7 +161,7 @@ test.describe("Recording a dose given", () => {
     updateFarm((db) => {
       db.goats.find((g) => g.tag === "G005")!.sale = { date: addDays(todayISO(), -5), weight: 30, amount: 6000, recordedBy: "x" };
     });
-    await page.goto(URL);
+    await page.goto(NEW);
     const f = form(page);
     await expect(f.getByLabel("Batch").locator("option")).toHaveText(["Batch 2 · 4 goats"]);
     await expect(f.getByText("4 of 4 ticked")).toBeVisible();
@@ -171,7 +180,7 @@ test.describe("Recording a dose given", () => {
   });
 
   test("suggests the farm's vaccines and staff", async ({ page }) => {
-    await page.goto(URL);
+    await page.goto(NEW);
     const vaccines = await page.locator("#v-vaccines option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
     expect(vaccines).toEqual(expect.arrayContaining(["PPR", "Enterotoxaemia (ET)", "Goat pox", "FMD", "Deworming"]));
     const givers = await page.locator("#v-givers option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
@@ -181,7 +190,7 @@ test.describe("Recording a dose given", () => {
 
 test.describe("Recording a dose given: mistakes are caught", () => {
   test("the next dose must come after the date given", async ({ page }) => {
-    await page.goto(URL);
+    await page.goto(NEW);
     const f = form(page);
     await f.getByLabel("Vaccine").fill("PPR");
     await f.getByLabel("Next dose due (optional)").evaluate((el: HTMLInputElement) => el.removeAttribute("min"));
@@ -192,7 +201,7 @@ test.describe("Recording a dose given: mistakes are caught", () => {
   });
 
   test("the date given can't be in the future", async ({ page }) => {
-    await page.goto(URL);
+    await page.goto(NEW);
     const f = form(page);
     await expect(f.getByLabel("Date given")).toHaveAttribute("max", todayISO());
     await f.getByLabel("Vaccine").fill("PPR");
@@ -203,7 +212,7 @@ test.describe("Recording a dose given: mistakes are caught", () => {
   });
 
   test("a cost of zero or less is refused", async ({ page }) => {
-    await page.goto(URL);
+    await page.goto(NEW);
     const f = form(page);
     await f.getByLabel("Vaccine").fill("PPR");
     await f.getByLabel("Cost (₹)").evaluate((el: HTMLInputElement) => el.removeAttribute("min"));
@@ -213,7 +222,7 @@ test.describe("Recording a dose given: mistakes are caught", () => {
   });
 
   test("the vaccine name is required", async ({ page }) => {
-    await page.goto(URL);
+    await page.goto(NEW);
     const f = form(page);
     await f.getByLabel("Vaccine").evaluate((el: HTMLInputElement) => el.removeAttribute("required"));
     await f.getByRole("button", { name: "Save vaccination" }).click();
@@ -223,6 +232,7 @@ test.describe("Recording a dose given: mistakes are caught", () => {
 
 test.describe("Planning doses", () => {
   async function plan(page: Page, vaccine: string, due: string) {
+    await page.goto(NEW);
     const f = form(page);
     await f.locator("label", { hasText: /^Plan$/ }).click();
     await expect(f.getByLabel("Date given")).toHaveCount(0);
@@ -234,13 +244,13 @@ test.describe("Planning doses", () => {
   test("a dose within 7 days is due this week, a later one is upcoming", async ({ page }) => {
     const soon = addDays(todayISO(), 3);
     const later = addDays(todayISO(), 20);
-    await page.goto(URL);
+    await page.goto(NEW);
     await expect(form(page).getByLabel("Due on")).toHaveCount(0);
 
     await plan(page, "Goat pox", soon);
-    await expect(message(page)).toHaveText(`Goat pox planned for Batch 2 on ${shortDate(soon)}.`);
+    await expect(saved(page)).toHaveText(`Goat pox planned for Batch 2 on ${shortDate(soon)}.`);
     await plan(page, "FMD", later);
-    await expect(message(page)).toHaveText(`FMD planned for Batch 2 on ${shortDate(later)}.`);
+    await expect(saved(page)).toHaveText(`FMD planned for Batch 2 on ${shortDate(later)}.`);
 
     await expect(scheduleRows(page)).toHaveCount(2);
     await expect(scheduleRows(page).nth(0)).toContainText("Goat pox");
@@ -260,7 +270,7 @@ test.describe("Planning doses", () => {
   });
 
   test("a planned dose can't be due in the past", async ({ page }) => {
-    await page.goto(URL);
+    await page.goto(NEW);
     const f = form(page);
     await f.locator("label", { hasText: /^Plan$/ }).click();
     await f.getByLabel("Vaccine").fill("PPR");
@@ -284,15 +294,15 @@ test.describe("Planning doses", () => {
 });
 
 test.describe("Marking a planned dose done", () => {
-  test("Mark done fixes the batch and vaccine and records who got it", async ({ page }) => {
+  test("Mark done opens a page that fixes the batch and vaccine and records who got it", async ({ page }) => {
     const due = addDays(todayISO(), 2);
     plant({ id: "planned-fmd", vaccine: "FMD", due });
     await page.goto(URL);
     await page.getByRole("link", { name: "Mark FMD for Batch 2 as done" }).click();
-    await expect(page).toHaveURL(/do=planned-fmd/);
+    await expect(page).toHaveURL(/\/goats\/vaccination\/planned-fmd\/done$/);
 
     const f = page.getByRole("form", { name: "Mark dose done" });
-    await expect(f.getByRole("heading", { name: "Mark dose done" })).toBeVisible();
+    await expect(f.getByRole("heading", { level: 1, name: "Mark dose done" })).toBeVisible();
     await expect(f).toContainText("FMD for Batch 2");
     await expect(f.getByLabel("Vaccine")).toHaveCount(0);
     await expect(f.getByLabel("Batch")).toHaveCount(0);
@@ -301,8 +311,8 @@ test.describe("Marking a planned dose done", () => {
     await f.getByLabel("Cost (₹)").fill("300");
     await f.getByRole("button", { name: "Mark done" }).click();
 
-    await expect(page).toHaveURL(/\/goats\/vaccination$/);
-    await expect(page.getByRole("form", { name: "Record vaccination" })).toBeVisible();
+    await expect(page).toHaveURL(/\/goats\/vaccination\?saved=/);
+    await expect(saved(page)).toHaveText("FMD saved for 4 of 5 goats in Batch 2. Cost added to Expenses.");
     await expect(scheduleRows(page)).toHaveCount(1);
     await expect(scheduleRows(page).first()).toContainText("Done");
     await expect(scheduleRows(page).first()).toContainText("4 of 5");
@@ -317,11 +327,31 @@ test.describe("Marking a planned dose done", () => {
 
   test("Cancel leaves the planned dose as it was", async ({ page }) => {
     plant({ id: "planned-ppr", vaccine: "PPR", due: addDays(todayISO(), 4) });
-    await page.goto(`${URL}?do=planned-ppr`);
+    await page.goto(`${URL}/planned-ppr/done`);
     await page.getByRole("link", { name: "Cancel" }).click();
     await expect(page).toHaveURL(/\/goats\/vaccination$/);
-    await expect(form(page)).toBeVisible();
+    await expect(schedule(page)).toBeVisible();
     expect(readFarm().goatVaccinations[0]!.given).toBeUndefined();
+  });
+
+  test("clicking a planned dose's row opens its Mark done page", async ({ page }) => {
+    plant({ id: "planned-ppr", vaccine: "PPR", due: addDays(todayISO(), 4) });
+    await page.goto(URL);
+    await scheduleRows(page).first().getByRole("cell", { name: "PPR", exact: true }).click();
+    await expect(page).toHaveURL(/\/goats\/vaccination\/planned-ppr\/done$/);
+  });
+
+  test("old ?do= links open the Mark done page", async ({ page }) => {
+    plant({ id: "planned-ppr", vaccine: "PPR", due: addDays(todayISO(), 4) });
+    await page.goto(`${URL}?do=planned-ppr`);
+    await expect(page).toHaveURL(/\/goats\/vaccination\/planned-ppr\/done$/);
+  });
+
+  test("a dose already given has no Mark done page", async ({ page }) => {
+    plant({ id: "given-ppr", vaccine: "PPR", given: givenToAll(todayISO()) });
+    await page.goto(`${URL}/given-ppr/done`);
+    // The page streams, so the status is already sent: check what it shows.
+    await expect(page.getByText("This page could not be found.")).toBeVisible();
   });
 });
 

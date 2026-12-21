@@ -2,11 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { deleteSalaryPayment, payBalance } from "@/app/actions/salary";
+import { payBalance } from "@/app/actions/salary";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { MonthPicker } from "@/components/month-picker";
+import { PaymentRows } from "@/components/payment-rows";
 import { DaysCell, PaymentForm, StaffForm } from "@/components/salary-forms";
-import { Avatar, Card, Empty, Kpi, PageSkeleton, Pill, type PillTone } from "@/components/ui";
+import { ClickableRow } from "@/components/row-link";
+import { Avatar, Card, Empty, Kpi, PageSkeleton, Pill, RowAction, RowActions, type PillTone } from "@/components/ui";
 import { requireAuthority } from "@/lib/auth";
 import { listDays, listPayments, listStaff } from "@/lib/data/staff";
 import { formatDate, formatMonth, todayISO } from "@/lib/dates";
@@ -14,7 +16,7 @@ import { sum } from "@/lib/farm";
 import { initials, rupees } from "@/lib/format";
 import { daysSoFar, lastDayOf, payroll, type PayRow } from "@/lib/payroll";
 import { monthsEnding } from "@/lib/profit";
-import type { PaymentType } from "@/lib/types";
+import { ShareReport } from "@/components/share-report";
 
 export const metadata: Metadata = { title: "Staff salary" };
 
@@ -22,7 +24,6 @@ const PICKER_MONTHS = 12;
 const HISTORY = 10;
 
 const STATUS_TONE: Record<PayRow["status"], PillTone> = { Paid: "ok", "Part paid": "warn", "Not paid": "neutral" };
-const TYPE_TONE: Record<PaymentType, PillTone> = { Salary: "ok", Advance: "warn", Bonus: "info" };
 
 export default function SalaryPage({ searchParams }: PageProps<"/salary">) {
   return (
@@ -78,6 +79,7 @@ async function Salary({ searchParams }: { searchParams: PageProps<"/salary">["se
           <a href={`/salary/report?month=${month}`} download className="btn-secondary">
             Download payslips
           </a>
+          <ShareReport href={`/salary/report?month=${month}`} title={`Payslips – ${formatMonth(month)}`} />
           <Link href={withParam("staff", "new")} scroll={false} className="btn-primary">
             Add staff
           </Link>
@@ -113,12 +115,12 @@ async function Salary({ searchParams }: { searchParams: PageProps<"/salary">["se
                   <th scope="col" className="th text-right">Advance taken</th>
                   <th scope="col" className="th text-right">Balance to pay</th>
                   <th scope="col" className="th">Status</th>
-                  <th scope="col" className="th text-right">Pay</th>
+                  <th scope="col" className="th text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.member.id} className="border-t border-line-soft">
+                  <ClickableRow key={r.member.id} href={withParam("staff", r.member.id)} className="border-t border-line-soft">
                     <th scope="row" className="td text-left font-normal">
                       <div className="flex items-center gap-3">
                         <Avatar text={initials(r.member.name)} />
@@ -129,9 +131,6 @@ async function Salary({ searchParams }: { searchParams: PageProps<"/salary">["se
                           </span>
                           {r.member.job ? <span className="text-[13px] text-muted">{r.member.job}</span> : null}
                         </div>
-                        <Link href={withParam("staff", r.member.id)} scroll={false} aria-label={`Edit ${r.member.name}`} className="ml-auto text-[13px]">
-                          Edit
-                        </Link>
                       </div>
                     </th>
                     <td className="px-2 py-1">
@@ -144,19 +143,20 @@ async function Salary({ searchParams }: { searchParams: PageProps<"/salary">["se
                       <Pill tone={STATUS_TONE[r.status]}>{r.status}</Pill>
                     </td>
                     <td className="px-4 py-1 text-right">
-                      {r.balance > 0 && r.member.active ? (
-                        <ActionForm action={payBalance} aria-label={`Pay ${r.member.name}`} className="flex flex-col items-end gap-1">
-                          <input type="hidden" name="staffId" value={r.member.id} />
-                          <input type="hidden" name="month" value={month} />
-                          <SubmitButton className="btn-primary btn-sm whitespace-nowrap" pendingText="Paying…">
-                            Pay {rupees(r.balance)}
-                          </SubmitButton>
-                        </ActionForm>
-                      ) : (
-                        <span className="text-muted">—</span>
-                      )}
+                      <RowActions>
+                        {r.balance > 0 && r.member.active ? (
+                          <ActionForm action={payBalance} aria-label={`Pay ${r.member.name}`} className="flex flex-col items-end gap-1">
+                            <input type="hidden" name="staffId" value={r.member.id} />
+                            <input type="hidden" name="month" value={month} />
+                            <SubmitButton className="btn-primary btn-sm whitespace-nowrap" pendingText="Paying…">
+                              Pay {rupees(r.balance)}
+                            </SubmitButton>
+                          </ActionForm>
+                        ) : null}
+                        <RowAction kind="edit" href={withParam("staff", r.member.id)} label={`Edit ${r.member.name}`} />
+                      </RowActions>
                     </td>
-                  </tr>
+                  </ClickableRow>
                 ))}
               </tbody>
             </table>
@@ -191,29 +191,7 @@ async function Salary({ searchParams }: { searchParams: PageProps<"/salary">["se
                   </tr>
                 </thead>
                 <tbody>
-                  {history.map((p) => (
-                    <tr key={p.id} className="border-t border-line-soft">
-                      <td className="td whitespace-nowrap text-muted">{formatDate(p.date)}</td>
-                      <td className="td font-semibold whitespace-nowrap">{names.get(p.staffId) ?? "Former staff"}</td>
-                      <td className="td">
-                        <Pill tone={TYPE_TONE[p.type]}>{p.type}</Pill>
-                      </td>
-                      <td className="td whitespace-nowrap text-muted">{p.mode}</td>
-                      <td className="td text-muted">{p.note ?? ""}</td>
-                      <td className="td text-right font-semibold whitespace-nowrap tabular-nums">{rupees(p.amount)}</td>
-                      <td className="px-4 py-1 text-right">
-                        <form action={deleteSalaryPayment}>
-                          <input type="hidden" name="id" value={p.id} />
-                          <SubmitButton className="btn-secondary btn-sm" pendingText="Undoing…">
-                            <span aria-hidden="true">Undo</span>
-                            <span className="sr-only">
-                              Undo {p.type.toLowerCase()} of {rupees(p.amount)} to {names.get(p.staffId) ?? "former staff"} on {formatDate(p.date)}
-                            </span>
-                          </SubmitButton>
-                        </form>
-                      </td>
-                    </tr>
-                  ))}
+                  <PaymentRows payments={history} names={Object.fromEntries(names)} today={today} />
                 </tbody>
               </table>
             </div>

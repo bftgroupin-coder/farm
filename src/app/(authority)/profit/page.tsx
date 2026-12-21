@@ -10,6 +10,7 @@ import { loadLedger } from "@/lib/data/profit";
 import { formatMonth, todayISO } from "@/lib/dates";
 import { rupees, signedRupees } from "@/lib/format";
 import { marginText, monthResult, monthsEnding, prevMonth, SECTION_LABEL, SECTIONS, type MonthResult, type Section, type Totals } from "@/lib/profit";
+import { ShareReport } from "@/components/share-report";
 
 export const metadata: Metadata = { title: "Profit & Loss" };
 
@@ -68,6 +69,7 @@ async function ProfitAndLoss({ searchParams }: { searchParams: PageProps<"/profi
           <a href={`/profit/report?month=${month}`} download className="btn-secondary">
             Download report
           </a>
+          <ShareReport href={`/profit/report?month=${month}`} title={`Profit & Loss – ${formatMonth(month)}`} />
         </div>
       </header>
 

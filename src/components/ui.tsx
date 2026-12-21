@@ -1,5 +1,65 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
 import type { DisplayStatus } from "@/lib/farm";
+import { ShallowLink } from "./shallow-link";
+
+const ICON = { "aria-hidden": true, width: 15, height: 15, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+
+export function EyeIcon() {
+  return (
+    <svg {...ICON}>
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+export function PencilIcon() {
+  return (
+    <svg {...ICON}>
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+    </svg>
+  );
+}
+
+/** A row's View / Edit button: icon and word, with `label` naming the record for screen readers. */
+export function RowAction({
+  kind,
+  href,
+  label,
+  scroll = false,
+  shallow = false,
+}: {
+  kind: "view" | "edit";
+  href: string;
+  label: string;
+  scroll?: boolean;
+  /** Stay on this screen and only change the URL (the screen draws from its query cache). */
+  shallow?: boolean;
+}) {
+  const className = "btn-secondary btn-sm gap-1.5 whitespace-nowrap text-brand no-underline";
+  const content = (
+    <>
+      {kind === "view" ? <EyeIcon /> : <PencilIcon />}
+      {kind === "view" ? "View" : "Edit"}
+    </>
+  );
+  return shallow ? (
+    <ShallowLink href={href} aria-label={label} className={className}>
+      {content}
+    </ShallowLink>
+  ) : (
+    <Link href={href} scroll={scroll} aria-label={label} className={className}>
+      {content}
+    </Link>
+  );
+}
+
+/** View and Edit side by side, for a table's Actions cell. */
+export function RowActions({ children }: { children: ReactNode }) {
+  return <div className="flex items-center justify-end gap-2">{children}</div>;
+}
 
 export function PageHeader({ eyebrow, title, actions }: { eyebrow?: ReactNode; title: string; actions?: ReactNode }) {
   return (

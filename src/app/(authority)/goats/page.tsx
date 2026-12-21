@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { removeGoatBatch } from "@/app/actions/goats";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { BatchGoats, type BatchGoat } from "@/components/batch-goats";
+import { BatchEditor } from "@/components/goat-edit";
 import { GoatPurchase } from "@/components/goat-entry";
 import { Card, Empty, Kpi, PageSkeleton, Pill, type PillTone } from "@/components/ui";
 import { requireAuthority } from "@/lib/auth";
@@ -180,7 +181,7 @@ function BatchDetail({ batch: b, today, addHref }: { batch: BatchSummary; today:
     weight: g.purchaseWeight,
     price: g.purchasePrice,
     daysText: g.sale ? `${formatDate(g.sale.date)} · after ${daysBetween(g.purchaseDate, g.sale.date)} days` : `${daysBetween(g.purchaseDate, today)} days`,
-    ...(g.sale ? { sale: { weight: g.sale.weight, amount: g.sale.amount, ...(g.sale.buyer ? { buyer: g.sale.buyer } : {}) } } : {}),
+    ...(g.sale ? { sale: { date: g.sale.date, weight: g.sale.weight, amount: g.sale.amount, ...(g.sale.buyer ? { buyer: g.sale.buyer } : {}) } } : {}),
   }));
 
   // Sales grouped by day: one line per selling trip.
@@ -201,9 +202,12 @@ function BatchDetail({ batch: b, today, addHref }: { batch: BatchSummary; today:
               {b.name} <Pill tone={STATUS_TONE[b.status]}>{b.status}</Pill>
             </h2>
           </div>
-          <Link href={addHref} scroll={false} className="btn-secondary btn-sm">
-            + Add goats to this batch
-          </Link>
+          <div className="flex flex-wrap items-start gap-2">
+            <Link href={addHref} scroll={false} className="btn-secondary btn-sm">
+              + Add goats to this batch
+            </Link>
+          </div>
+          <BatchEditor key={b.id} batch={{ id: b.id, name: b.name, purchaseDate: b.purchaseDate, ...(b.seller ? { seller: b.seller } : {}) }} today={today} />
         </div>
         <dl className="grid grid-cols-2 gap-3 rounded-xl bg-subtle p-4 sm:grid-cols-4">
           <Figure label="Bought" value={rupees(b.cost)} sub={`${b.goats.length} goats · ${round1(b.kg)} kg`} />

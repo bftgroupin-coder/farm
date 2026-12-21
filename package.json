@@ -12,8 +12,11 @@
     "db:setup": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/db-setup.ts"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "1.1.1",
+    "@tanstack/react-query": "5.108.6",
     "mongodb": "^7.9.1",
     "next": "16.4.6",
+    "pdf-lib": "1.17.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "server-only": "^0.0.1"
@@ -26,6 +29,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "pdfjs-dist": "6.5.438",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5"

@@ -3,6 +3,7 @@ import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import type { Expense } from "../src/lib/types";
 import { addDays, FARM_FILE, formMessage, readFarm, resetFarm, thisMonth, todayISO, updateFarm, freshFarmForEachFile } from "./support/farm";
+import { pdfLines, pdfTitle } from "./support/pdf-text";
 
 freshFarmForEachFile();
 
@@ -138,6 +139,50 @@ test.describe("Expenses: month picker", () => {
     await expect(page.getByLabel("Month", { exact: true })).toHaveValue(thisMonth());
   });
 
+  test("switching month stays on the page and only fetches that month's data; Back is instant", async ({ page }) => {
+    const twoBack = prevMonth(prevMonth(thisMonth()));
+    await page.goto("/expenses");
+    await page.waitForLoadState("networkidle");
+
+    // No page load: just the month's JSON.
+    const pageLoads: string[] = [];
+    page.on("request", (r) => {
+      if (r.resourceType() === "document") pageLoads.push(r.url());
+    });
+    const fetched = page.waitForRequest((r) => r.url().includes(`/api/expenses?month=${twoBack}`));
+    await page.getByLabel("Month", { exact: true }).selectOption(twoBack);
+    await fetched;
+    await expect(page).toHaveURL(new RegExp(`/expenses\\?month=${twoBack}$`));
+    await expect(table(page).locator("tbody tr")).toHaveCount(monthExpenses(twoBack).length);
+
+    // Back comes from the cache: no new request for this month.
+    const again: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().includes(`/api/expenses?month=${thisMonth()}`)) again.push(r.url());
+    });
+    await page.goBack();
+    await expect(page).toHaveURL(/\/expenses$/);
+    await expect(stat(page, "Spent this month")).toHaveText(R(sum(monthExpenses(thisMonth()).map((e) => e.amount))));
+    expect(again).toEqual([]);
+    expect(pageLoads).toEqual([]);
+  });
+
+  test("the month data needs the owner to be logged in", async ({ playwright, baseURL }) => {
+    const anon = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+    const res = await anon.get(`/api/expenses?month=${thisMonth()}`);
+    expect(res.status()).toBe(401);
+    await anon.dispose();
+  });
+
+  test("the month data refuses a bad or future month", async ({ page }) => {
+    for (const bad of ["nonsense", "2026-13", addDays(`${thisMonth()}-01`, 40).slice(0, 7)]) {
+      expect((await page.request.get(`/api/expenses?month=${bad}`)).status(), bad).toBe(400);
+    }
+    const ok = await page.request.get(`/api/expenses?month=${thisMonth()}`);
+    expect(ok.status()).toBe(200);
+    expect((await ok.json()).rows).toHaveLength(monthExpenses(thisMonth()).length);
+  });
+
   test("a month with no expenses says so", async ({ page }) => {
     const old = addDays(`${thisMonth()}-01`, -330).slice(0, 7);
     await page.goto(`/expenses?month=${old}`);
@@ -199,6 +244,38 @@ test.describe("Expenses: adding", () => {
     expect(byDescription("Last month's diesel")!.date).toBe(day);
   });
 
+  test("Other with a new name saves under that name and adds it to the dropdown", async ({ page }) => {
+    await page.goto("/expenses");
+    await expect(page.getByLabel(/^New category/)).toHaveCount(0);
+    await fillExpense(page, { amount: "650", category: "Other", description: "Tractor diesel" });
+    await page.getByLabel(/^New category/).fill("  Diesel  ");
+    await page.getByRole("button", { name: "Save expense" }).click();
+    await expect(formMessage(page)).toHaveText("Expense of ₹650 saved.");
+
+    expect(byDescription("Tractor diesel")!.category).toBe("Diesel");
+    await expect(row(page, "Tractor diesel").getByRole("cell").nth(2)).toHaveText("Diesel");
+    const options = page.getByLabel("Category", { exact: true }).locator("option");
+    await expect(options).toHaveText(["Feed & fodder", "Veterinary & medicine", "Staff wages", "Electricity & water", "Repairs & maintenance", "Diesel", "Other"]);
+    expect(readFarm().options?.expenseCategories).toContain("Diesel");
+
+    // Typing an existing name (any case) reuses it rather than adding a copy.
+    await fillExpense(page, { amount: "300", category: "Other", description: "More diesel" });
+    await page.getByLabel(/^New category/).fill("diesel");
+    await page.getByRole("button", { name: "Save expense" }).click();
+    await expect(formMessage(page)).toHaveText("Expense of ₹300 saved.");
+    expect(byDescription("More diesel")!.category).toBe("Diesel");
+    await expect(options).toHaveCount(7);
+  });
+
+  test("Other with the name left empty saves as Other", async ({ page }) => {
+    await page.goto("/expenses");
+    await fillExpense(page, { amount: "120", category: "Other", description: "Rope" });
+    await page.getByRole("button", { name: "Save expense" }).click();
+    await expect(formMessage(page)).toHaveText("Expense of ₹120 saved.");
+    expect(byDescription("Rope")!.category).toBe("Other");
+    await expect(page.getByLabel("Category", { exact: true }).locator("option")).toHaveCount(6);
+  });
+
   test("saves a bill photo and the owner can open it", async ({ page }) => {
     await page.goto("/expenses");
     await fillExpense(page, { amount: "2500", description: "Mineral mixture" });
@@ -210,7 +287,8 @@ test.describe("Expenses: adding", () => {
     expect(saved.bill).toMatchObject({ name: "receipt.png", type: "image/png" });
     expect(readFileSync(path.join(UPLOADS, saved.bill!.file)).equals(PNG)).toBe(true);
 
-    const link = page.getByRole("link", { name: "Bill for Mineral mixture (opens in a new tab)" });
+    const link = page.getByRole("link", { name: "Bill for Mineral mixture (opens in a new tab)", exact: true });
+    await expect(page.getByRole("link", { name: "View bill for Mineral mixture (opens in a new tab)" })).toHaveAttribute("href", `/expenses/bill/${saved.id}`);
     await expect(link).toHaveText("Attached");
     await expect(link).toHaveAttribute("href", `/expenses/bill/${saved.id}`);
     await expect(link).toHaveAttribute("target", "_blank");
@@ -326,6 +404,15 @@ test.describe("Expenses: editing and deleting", () => {
     await editForm(page).getByRole("link", { name: "Cancel" }).click();
     await expect(page).toHaveURL(/\/expenses$/);
     await expect(addForm(page)).toBeVisible();
+  });
+
+  test("clicking anywhere on a row opens it for editing", async ({ page }) => {
+    const e = target();
+    await page.goto("/expenses");
+    await page.waitForLoadState("networkidle");
+    await row(page, "Milking machine service").getByRole("cell", { name: "Milking machine service", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/expenses\\?edit=${e.id}$`));
+    await expect(editForm(page)).toBeVisible();
   });
 
   test("Update expense saves the changes and goes back to the list", async ({ page }) => {
@@ -446,98 +533,97 @@ test.describe("Expenses: bills", () => {
   });
 });
 
-test.describe("Expenses: CSV report", () => {
+test.describe("Expenses: PDF report", () => {
   test.beforeEach(() => resetFarm());
 
-  /** Splits a CSV into cells, honouring quotes. */
-  function parseCsv(body: string): string[][] {
-    const rows: string[][] = [];
-    let cell = "";
-    let rowCells: string[] = [];
-    let quoted = false;
-    const text = body.replace(/^﻿/, "");
-    for (let i = 0; i < text.length; i++) {
-      const ch = text[i]!;
-      if (quoted) {
-        if (ch === '"' && text[i + 1] === '"') {
-          cell += '"';
-          i++;
-        } else if (ch === '"') quoted = false;
-        else cell += ch;
-      } else if (ch === '"') quoted = true;
-      else if (ch === ",") {
-        rowCells.push(cell);
-        cell = "";
-      } else if (ch === "\r" && text[i + 1] === "\n") {
-        rowCells.push(cell);
-        rows.push(rowCells);
-        rowCells = [];
-        cell = "";
-        i++;
-      } else cell += ch;
-    }
-    return rows;
+  const short = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
+  const inr = (n: number) => "₹" + n.toLocaleString("en-IN");
+  /** The report's expense lines: the ones that start with a date. */
+  const expenseLines = (lines: string[]) => lines.filter((l) => /^\d{1,2} [A-Z][a-z]{2} \|/.test(l));
+  async function report(page: Page, month = thisMonth()) {
+    const res = await page.request.get(`/expenses/report?month=${month}`);
+    return { res, lines: await pdfLines(await res.body()) };
   }
 
-  test("Download report saves this month's CSV", async ({ page }) => {
+  test("Download report saves this month's PDF", async ({ page }) => {
     await page.goto("/expenses");
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download report" }).click()]);
-    expect(download.suggestedFilename()).toBe(`expenses-${thisMonth()}.csv`);
+    expect(download.suggestedFilename()).toBe(`expenses-${thisMonth()}.pdf`);
   });
 
-  test("the CSV lists the month's expenses, oldest first, with a total", async ({ page }) => {
+  test("the PDF lists the month's expenses, oldest first, with a total", async ({ page }) => {
     const month = thisMonth();
-    const res = await page.request.get(`/expenses/report?month=${month}`);
+    const { res, lines } = await report(page, month);
     expect(res.status()).toBe(200);
-    expect(res.headers()["content-type"]).toBe("text/csv; charset=utf-8");
-    expect(res.headers()["content-disposition"]).toBe(`attachment; filename="expenses-${month}.csv"`);
-    const body = await res.text();
-    expect(body.charCodeAt(0)).toBe(0xfeff);
+    expect(res.headers()["content-type"]).toBe("application/pdf");
+    expect(res.headers()["content-disposition"]).toBe(`attachment; filename="expenses-${month}.pdf"`);
+    expect(await pdfTitle(await res.body())).toBe(`Expenses · ${monthName(month)}`);
 
-    const rows = parseCsv(body);
-    expect(rows[0]).toEqual([`Expenses · ${monthName(month)}`]);
-    expect(rows[2]).toEqual(["Date", "Description", "Category", "For", "Added by", "Bill", "Amount (₹)"]);
+    expect(lines).toContain("Expenses");
+    expect(lines).toContain(monthName(month));
+    expect(lines).toContain("Date | Description | Category | For | Added by | Bill | Amount");
     const list = monthExpenses(month);
-    const lines = rows.slice(3, 3 + list.length);
-    expect(lines).toHaveLength(list.length);
-    expect([...lines.map((l) => l[0]!)]).toEqual([...lines.map((l) => l[0]!)].sort());
+    const rows = expenseLines(lines);
+    expect(rows).toHaveLength(list.length);
+    const oldestFirst = [...list].sort((a, b) => a.date.localeCompare(b.date));
+    expect(rows.map((r) => r.split(" | ")[0])).toEqual(oldestFirst.map((e) => short(e.date)));
 
-    const feed = lines.find((l) => l[1] === "Cattle feed — 20 bags")!;
-    expect(feed).toEqual([todayISO(), "Cattle feed — 20 bags", "Feed & fodder", "Milk", "Farm Owner", "Pending", "8600"]);
-    expect(rows.at(-1)).toEqual(["Total", "", "", "", "", "", String(sum(list.map((e) => e.amount)))]);
+    expect(rows).toContain(`${short(todayISO())} | Cattle feed — 20 bags | Feed & fodder | Milk | Farm Owner | Pending | ₹8,600`);
+    const total = sum(list.map((e) => e.amount));
+    expect(lines).toContain(`Total | ${inr(total)}`);
+    expect(lines).toContain(`Total spent | Entries | Bills pending`);
+    expect(lines).toContain(`${inr(total)} | ${list.length} | ${list.filter((e) => !e.bill).length}`);
   });
 
-  test("text that looks like a spreadsheet formula is made safe, and commas are quoted", async ({ page }) => {
+  test("text is shown as typed, and a long description wraps onto more lines", async ({ page }) => {
+    const long = "Repairs to the cattle shed roof and the water tank";
+    const huge = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ");
     updateFarm((db) => {
       const owner = db.users.find((u) => u.role === "authority")!.id;
       const add = (id: string, description: string): Expense => ({ id, date: todayISO(), category: "Other", section: "farm", description, amount: 10, addedBy: owner });
-      db.expenses.push(add("e2e-formula", "=HYPERLINK(\"x\")"), add("e2e-comma", "Rope, twine"));
+      db.expenses.push(add("e2e-formula", '=HYPERLINK("x")'), add("e2e-long", long), add("e2e-huge", huge));
     });
-    const body = await (await page.request.get(`/expenses/report?month=${thisMonth()}`)).text();
-    expect(body).toContain(`"'=HYPERLINK(""x"")"`);
-    expect(body).toContain(`"Rope, twine"`);
-    const rows = parseCsv(body);
-    expect(rows.find((r) => r[1] === "'=HYPERLINK(\"x\")")).toBeTruthy();
-    expect(rows.find((r) => r[1] === "Rope, twine")).toBeTruthy();
+    const { lines } = await report(page);
+    expect(expenseLines(lines).some((r) => r.includes('| =HYPERLINK("x") |'))).toBe(true);
+
+    // Every word of the long description is there, over two lines.
+    const at = lines.findIndex((l) => l.includes("| Repairs to the"));
+    expect(`${lines[at]!.split(" | ")[1]} ${lines[at + 1]!.split(" | ")[0]}`).toBe(long);
+    // Very long text stops after three lines with "…".
+    const hugeAt = lines.findIndex((l) => l.includes("| word0 "));
+    expect(lines[hugeAt + 2]).toMatch(/…$/);
+    expect(lines.join(" ")).not.toContain("word39");
   });
 
   test("an attached bill shows as Attached", async ({ page }) => {
     updateFarm((db) => {
       db.expenses.find((e) => e.description === "Cattle feed — 20 bags")!.bill = { file: "x.png", name: "x.png", type: "image/png" };
     });
-    const rows = parseCsv(await (await page.request.get(`/expenses/report?month=${thisMonth()}`)).text());
-    expect(rows.find((r) => r[1] === "Cattle feed — 20 bags")![5]).toBe("Attached");
+    const row = expenseLines((await report(page)).lines).find((r) => r.includes("Cattle feed — 20 bags"))!;
+    expect(row.split(" | ")[5]).toBe("Attached");
+  });
+
+  test("a long month runs onto more pages, with the column names on each", async ({ page }) => {
+    updateFarm((db) => {
+      const owner = db.users.find((u) => u.role === "authority")!.id;
+      for (let i = 0; i < 60; i++) db.expenses.push({ id: `e2e-many-${i}`, date: todayISO(), category: "Other", section: "farm", description: `Item ${i}`, amount: 1, addedBy: owner });
+    });
+    const { lines } = await report(page);
+    const pages = Number(/Page 1 of (\d+)/.exec(lines.join("\n"))![1]);
+    expect(pages).toBeGreaterThan(1);
+    expect(lines.filter((l) => l === "Date | Description | Category | For | Added by | Bill | Amount")).toHaveLength(pages);
+    expect(expenseLines(lines)).toHaveLength(monthExpenses(thisMonth()).length);
   });
 
   test("an earlier month's report, and bad or future months fall back to this month", async ({ page }) => {
     const last = prevMonth(thisMonth());
-    const lastRes = await page.request.get(`/expenses/report?month=${last}`);
-    expect(lastRes.headers()["content-disposition"]).toContain(`expenses-${last}.csv`);
-    expect(parseCsv(await lastRes.text()).slice(3, -2)).toHaveLength(monthExpenses(last).length);
+    const { res, lines } = await report(page, last);
+    expect(res.headers()["content-disposition"]).toContain(`expenses-${last}.pdf`);
+    expect(expenseLines(lines)).toHaveLength(monthExpenses(last).length);
 
     for (const bad of ["nonsense", "2026-13", addDays(`${thisMonth()}-01`, 40).slice(0, 7)]) {
-      const res = await page.request.get(`/expenses/report?month=${bad}`);
-      expect(res.headers()["content-disposition"], bad).toContain(`expenses-${thisMonth()}.csv`);
+      const r = await page.request.get(`/expenses/report?month=${bad}`);
+      expect(r.headers()["content-disposition"], bad).toContain(`expenses-${thisMonth()}.pdf`);
     }
   });
 });

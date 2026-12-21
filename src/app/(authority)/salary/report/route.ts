@@ -1,45 +1,53 @@
 import type { NextRequest } from "next/server";
 import { requireAuthority } from "@/lib/auth";
-import { csv } from "@/lib/csv";
+import { getFarmSettings } from "@/lib/data/settings";
 import { listDays, listPayments, listStaff } from "@/lib/data/staff";
 import { formatMonth, todayISO } from "@/lib/dates";
 import { daysSoFar, payroll } from "@/lib/payroll";
+import { money, pdfResponse } from "@/lib/pdf-report";
 
-/** One month's payslips (?month=YYYY-MM) as a CSV: one line per staff member. */
+/** One month's payslips (?month=YYYY-MM) as a PDF: one line per staff member. */
 export async function GET(request: NextRequest) {
   await requireAuthority();
   const today = todayISO();
   const asked = request.nextUrl.searchParams.get("month") ?? "";
   const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) && asked <= today.slice(0, 7) ? asked : today.slice(0, 7);
-  const [staff, payments, days] = await Promise.all([listStaff(), listPayments(), listDays(month)]);
+  const [staff, payments, days, { farmName }] = await Promise.all([listStaff(), listPayments(), listDays(month), getFarmSettings()]);
   const rows = payroll(staff, payments, days, month, today);
-  const total = (pick: (r: (typeof rows)[number]) => number) => rows.reduce((a, r) => a + pick(r), 0);
+  const sum = (pick: (r: (typeof rows)[number]) => number) => rows.reduce((a, r) => a + pick(r), 0);
+  const paid = (r: (typeof rows)[number]) => r.advance + r.salaryPaid + r.bonus;
 
-  const out: (string | number)[][] = [
-    [`Payslips · ${formatMonth(month)}`],
-    [],
-    ["Name", "Job", "Days present", `Days in month so far`, "Monthly salary (₹)", "Advance (₹)", "Salary paid (₹)", "Bonus (₹)", "Total paid (₹)", "Balance to pay (₹)", "Status"],
-    ...rows.map((r) => [
-      r.member.name,
-      r.member.job ?? "",
-      r.days,
-      daysSoFar(month, today),
-      r.member.salary,
-      r.advance,
-      r.salaryPaid,
-      r.bonus,
-      r.advance + r.salaryPaid + r.bonus,
-      r.balance,
-      r.status,
-    ]),
-    [],
-    ["Total", "", "", "", total((r) => r.member.salary), total((r) => r.advance), total((r) => r.salaryPaid), total((r) => r.bonus), total((r) => r.advance + r.salaryPaid + r.bonus), total((r) => r.balance), ""],
-  ];
-  return new Response(csv(out), {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="payslips-${month}.csv"`,
-      "Cache-Control": "private, no-store",
+  return pdfResponse(
+    {
+      title: "Payslips",
+      subtitle: `${formatMonth(month)} · ${daysSoFar(month, today)} days so far`,
+      landscape: true,
+      summary: [
+        { label: "Staff", value: String(rows.length) },
+        { label: "Total paid", value: money(sum(paid)) },
+        { label: "Balance to pay", value: money(sum((r) => r.balance)) },
+      ],
+      tables: [
+        {
+          columns: [
+            { label: "Name", width: 13 },
+            { label: "Job", width: 16 },
+            { label: "Days present", width: 9, kind: "number" },
+            { label: "Salary", width: 10, kind: "money" },
+            { label: "Advance", width: 9, kind: "money" },
+            { label: "Salary paid", width: 10, kind: "money" },
+            { label: "Bonus", width: 8, kind: "money" },
+            { label: "Total paid", width: 10, kind: "money" },
+            { label: "Balance", width: 9, kind: "money" },
+            { label: "Status", width: 8 },
+          ],
+          rows: rows.map((r) => [r.member.name, r.member.job ?? "", r.days, r.member.salary, r.advance, r.salaryPaid, r.bonus, paid(r), r.balance, r.status]),
+          total: ["Total", "", "", sum((r) => r.member.salary), sum((r) => r.advance), sum((r) => r.salaryPaid), sum((r) => r.bonus), sum(paid), sum((r) => r.balance), ""],
+          empty: "No staff this month.",
+        },
+      ],
     },
-  });
+    `payslips-${month}.pdf`,
+    farmName,
+  );
 }

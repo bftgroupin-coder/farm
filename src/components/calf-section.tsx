@@ -8,7 +8,7 @@ import { CALF_STAGE_LABEL, currentPregnancy, owesCalfToSeller } from "@/lib/farm
 import { rupees } from "@/lib/format";
 import { CALF_SEXES, CALF_STAGES, type CalfStage, type Cow } from "@/lib/types";
 
-const STAGE_TONE: Record<CalfStage | "none", PillTone> = {
+export const STAGE_TONE: Record<CalfStage | "none", PillTone> = {
   none: "neutral",
   pregnant: "info",
   born: "warn",

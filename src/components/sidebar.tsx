@@ -3,7 +3,7 @@ import { logout } from "@/app/actions/auth";
 import { getCurrentUser } from "@/lib/auth";
 import { readDb } from "@/lib/db";
 import { initials } from "@/lib/format";
-import { NavLinks } from "./nav-links";
+import { NavLinkList, NavLinks } from "./nav-links";
 import { SidebarFrame } from "./sidebar-frame";
 import { FarmMark } from "./ui";
 
@@ -11,27 +11,45 @@ import { FarmMark } from "./ui";
  * The owner's side menu. The links are static; the farm name and the signed-in
  * user read the request, so they stream in behind their own Suspense boundary
  * and never hold up the page.
+ *
+ * The frame and links read the URL (usePathname). On pages whose address holds
+ * an id (/cows/<id>) that is only known per request, so the menu streams in
+ * behind a look-alike with the same links and no current page marked.
  */
 export function Sidebar() {
+  const brand = (
+    <div className="flex min-w-0 items-center gap-3">
+      <FarmMark />
+      <div className="flex min-w-0 flex-col">
+        <Suspense fallback={<span className="font-display text-[17px] font-semibold text-white">Farm</span>}>
+          <FarmName />
+        </Suspense>
+        <span className="text-xs text-on-forest-muted">Farm Management</span>
+      </div>
+    </div>
+  );
   return (
-    <SidebarFrame
-      brand={
-        <div className="flex min-w-0 items-center gap-3">
-          <FarmMark />
-          <div className="flex min-w-0 flex-col">
-            <Suspense fallback={<span className="font-display text-[17px] font-semibold text-white">Farm</span>}>
-              <FarmName />
-            </Suspense>
-            <span className="text-xs text-on-forest-muted">Farm Management</span>
-          </div>
-        </div>
-      }
-    >
-      <NavLinks />
-      <Suspense fallback={<div className="mt-auto h-[61px]" />}>
-        <UserCard />
-      </Suspense>
-    </SidebarFrame>
+    <Suspense fallback={<SidebarStandIn brand={brand} />}>
+      <SidebarFrame brand={brand}>
+        <NavLinks />
+        <Suspense fallback={<div className="mt-auto h-[61px]" />}>
+          <UserCard />
+        </Suspense>
+      </SidebarFrame>
+    </Suspense>
+  );
+}
+
+/** Same size and look as SidebarFrame, without the Menu drawer or a current page. */
+function SidebarStandIn({ brand }: { brand: React.ReactNode }) {
+  return (
+    <nav aria-label="Main" className="sticky top-0 z-40 lg:h-screen lg:w-60 lg:shrink-0">
+      <div className="flex min-h-16 items-center bg-forest px-4 shadow-[0_1px_0_rgb(0_0_0/0.08)] lg:hidden">{brand}</div>
+      <div className="hidden h-full flex-col gap-7 bg-forest px-4 py-6 lg:flex">
+        <div className="px-2">{brand}</div>
+        <NavLinkList />
+      </div>
+    </nav>
   );
 }
 

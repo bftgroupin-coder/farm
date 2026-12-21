@@ -32,7 +32,16 @@ interface StaffStore {
   recordPayment(staffId: string, build: Build): Promise<SalaryPayment>;
   /** Delete a payment and its expense. Returns the payment, or null if it was already gone. */
   removePayment(id: string): Promise<SalaryPayment | null>;
+  /**
+   * Correct a payment and its expense. `build` gets the payment as saved and this person's other
+   * payments, and returns the corrected payment and its expense description, or throws.
+   */
+  updatePayment(id: string, build: UpdateBuild): Promise<SalaryPayment>;
 }
+
+type UpdateBuild = (current: SalaryPayment, others: SalaryPayment[]) => { payment: SalaryPayment; description: string };
+
+const PAYMENT_GONE = "That payment no longer exists. Reload the page.";
 
 const local: StaffStore = {
   async listStaff() {
@@ -82,6 +91,22 @@ const local: StaffStore = {
       return p;
     });
   },
+  async updatePayment(id, build) {
+    // One write: the balance check, the payment and its expense change together.
+    return mutate((db) => {
+      const i = db.salaryPayments.findIndex((x) => x.id === id);
+      if (i < 0) throw new FormError(PAYMENT_GONE);
+      const current = db.salaryPayments[i]!;
+      const { payment, description } = build(
+        current,
+        db.salaryPayments.filter((x) => x.staffId === current.staffId && x.id !== id),
+      );
+      db.salaryPayments[i] = payment;
+      const expense = db.expenses.find((e) => e.salaryPaymentId === id);
+      if (expense) Object.assign(expense, { date: payment.date, amount: payment.amount, description });
+      return payment;
+    });
+  },
 };
 
 const mongo: StaffStore = {
@@ -120,6 +145,16 @@ const mongo: StaffStore = {
     await (await collection("expenses")).deleteMany({ salaryPaymentId: id });
     return p;
   },
+  async updatePayment(id, build) {
+    const payments = await collection("salaryPayments");
+    const current = await payments.findOne({ id }, NO_MONGO_ID);
+    if (!current) throw new FormError(PAYMENT_GONE);
+    const others = await payments.find({ staffId: current.staffId, id: { $ne: id } }, NO_MONGO_ID).toArray();
+    const { payment, description } = build(current, others);
+    await payments.replaceOne({ id }, { ...payment });
+    await (await collection("expenses")).updateMany({ salaryPaymentId: id }, { $set: { date: payment.date, amount: payment.amount, description } });
+    return payment;
+  },
 };
 
 const store = (): StaffStore => (mongoEnabled() ? mongo : local);
@@ -142,3 +177,4 @@ export const listDays = (month: string) => store().listDays(month);
 export const setDays = (entry: StaffDays) => store().setDays(entry);
 export const recordPayment = (staffId: string, build: Build) => store().recordPayment(staffId, build);
 export const removePayment = (id: string) => store().removePayment(id);
+export const updatePayment = (id: string, build: UpdateBuild) => store().updatePayment(id, build);

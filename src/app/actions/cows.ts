@@ -42,7 +42,7 @@ export async function addCow(_prev: ActionState, fd: FormData): Promise<ActionSt
     newId = cow.id;
     return `${cow.name} (${cow.tag}) added.`;
   });
-  if (result.ok) redirect(`/cows?cow=${newId}`);
+  if (result.ok) redirect(`/cows/${newId}`);
   return result;
 }
 
@@ -232,10 +232,10 @@ function withCurrent(cow: Cow, stages: Pregnancy["stage"][], change: (p: Pregnan
   return [...cow.pregnancies!.slice(0, -1), change(current)];
 }
 
-/** Where to go after saving the edit form: back to the cow, keeping the herd filters. */
+/** Where to go after saving the edit form: back to the cow's page. */
 function returnTo(fd: FormData, cowId: string): string {
   const back = String(fd.get("returnTo") ?? "");
-  return back.startsWith("/cows") && !back.startsWith("//") ? back : `/cows?cow=${cowId}`;
+  return back.startsWith("/cows") && !back.startsWith("//") ? back : `/cows/${cowId}`;
 }
 
 function withOptional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {

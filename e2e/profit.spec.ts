@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Cow, Expense, FarmData, Goat, SupplyRecord } from "../src/lib/types";
 import { readFarm, resetFarm, thisMonth, todayISO, updateFarm, freshFarmForEachFile } from "./support/farm";
+import { pdfLines, pdfTitle } from "./support/pdf-text";
 
 freshFarmForEachFile();
 
@@ -192,30 +193,35 @@ test.describe("Profit & Loss with known figures", () => {
     await expect(page.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
   });
 
-  test("Download report gives the month as a CSV", async ({ page }) => {
+  test("Download report gives the month as a PDF", async ({ page }) => {
     await page.goto("/profit");
     const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download report" }).click()]);
-    expect(download.suggestedFilename()).toBe(`profit-loss-${MONTH}.csv`);
+    expect(download.suggestedFilename()).toBe(`profit-loss-${MONTH}.pdf`);
 
     const res = await page.request.get(`/profit/report?month=${MONTH}`);
-    expect(res.headers()["content-type"]).toContain("text/csv");
-    const lines = (await res.text()).replace(/^﻿/, "").split("\r\n");
-    expect(lines[0]).toBe(`Profit & Loss · ${monthLabel(MONTH)}`);
-    expect(lines).toContain("Milk,Income,Dairy A,4000");
-    expect(lines).toContain("Milk,Income,Dairy B,2200");
-    expect(lines).toContain("Cows,Income,Calf sales,12000");
-    expect(lines).toContain("Cows,Expense,Cow purchases,50000");
-    expect(lines).toContain("Goats,Expense,Cost of goats sold,2000");
-    expect(lines).toContain("Milk,6200,4000,2200,35");
-    expect(lines).toContain("Cows,12000,51500,-39500,-329");
-    expect(lines).toContain("Total,23200,62800,-39600,-171");
-    expect(lines).toContain(`"Whole-farm costs split by headcount: Milk 33%, Cows 11%, Goats 56%"`);
+    expect(res.headers()["content-type"]).toBe("application/pdf");
+    const body = await res.body();
+    expect(await pdfTitle(body)).toBe(`Profit & Loss · ${monthLabel(MONTH)}`);
+    const lines = await pdfLines(body);
+    expect(lines).toContain("Profit & Loss");
+    expect(lines).toContain(monthLabel(MONTH));
+    expect(lines).toContain("Income | Expenses | Loss | Margin");
+    expect(lines).toContain("₹23,200 | ₹62,800 | −₹39,600 | -171%");
+    expect(lines).toContain("Milk | Income | Dairy A | ₹4,000");
+    expect(lines).toContain("Milk | Income | Dairy B | ₹2,200");
+    expect(lines).toContain("Cows | Income | Calf sales | ₹12,000");
+    expect(lines).toContain("Cows | Expense | Cow purchases | ₹50,000");
+    expect(lines).toContain("Goats | Expense | Cost of goats sold | ₹2,000");
+    expect(lines).toContain("Milk | ₹6,200 | ₹4,000 | ₹2,200 | 35%");
+    expect(lines).toContain("Cows | ₹12,000 | ₹51,500 | −₹39,500 | -329%");
+    expect(lines).toContain("Total | ₹23,200 | ₹62,800 | −₹39,600 | -171%");
+    expect(lines).toContain("Whole-farm costs are split by headcount: Milk 33%, Cows 11%, Goats 56%.");
   });
 
-  test("the CSV report ignores a future or malformed month", async ({ page }) => {
+  test("the PDF report ignores a future or malformed month", async ({ page }) => {
     for (const asked of ["2999-01", "garbage"]) {
       const res = await page.request.get(`/profit/report?month=${asked}`);
-      expect(res.headers()["content-disposition"]).toContain(`profit-loss-${MONTH}.csv`);
+      expect(res.headers()["content-disposition"]).toContain(`profit-loss-${MONTH}.pdf`);
     }
   });
 });

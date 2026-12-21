@@ -1,10 +1,12 @@
 "use client";
 
-import { useActionState, useId, useState } from "react";
+import { Fragment, useActionState, useCallback, useId, useState, type MouseEvent } from "react";
 import { recordGoatSales, removeGoat, undoGoatSale } from "@/app/actions/goats";
 import { rupees } from "@/lib/format";
 import { SubmitButton } from "./action-form";
+import { GoatEditForm } from "./goat-edit";
 import { Notice, Totals, toNum } from "./goat-entry";
+import { PencilIcon } from "./ui";
 
 export interface BatchGoat {
   id: string;
@@ -13,7 +15,7 @@ export interface BatchGoat {
   price: number;
   /** "12 days" on farm, or "Sold 19 Nov · after 52 days" */
   daysText: string;
-  sale?: { weight: number; amount: number; buyer?: string };
+  sale?: { date: string; weight: number; amount: number; buyer?: string };
 }
 
 type Filter = "all" | "farm" | "sold";
@@ -28,6 +30,18 @@ export function BatchGoats({ batchId, batchName, goats, today, minDate }: { batc
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [entries, setEntries] = useState<Record<string, { weight: string; amount: string }>>({});
   const [rate, setRate] = useState("");
+  /** The goat whose edit form is open under its row. */
+  const [editing, setEditing] = useState<string | null>(null);
+  const closeEdit = useCallback(() => setEditing(null), []);
+  const toggleEdit = (goatId: string) => setEditing((cur) => (cur === goatId ? null : goatId));
+
+  /** A click anywhere on a row (not on its checkbox or buttons) opens that goat for editing. */
+  const openFromRow = (goatId: string) => (e: MouseEvent<HTMLTableRowElement>) => {
+    if ((e.target as HTMLElement).closest("a, button, input, select, textarea, label, summary, details, form")) return;
+    if (window.getSelection()?.toString()) return;
+    toggleEdit(goatId);
+  };
+
   const [state, formAction] = useActionState<{ ok?: boolean; error?: string; message?: string }, FormData>(async (prev, fd) => {
     const result = await recordGoatSales(prev, fd);
     if (result.ok) {
@@ -165,7 +179,12 @@ export function BatchGoats({ batchId, batchName, goats, today, minDate }: { batc
                   const isPicked = picked.has(g.id);
                   const margin = g.sale ? g.sale.amount - g.price : null;
                   return (
-                    <tr key={g.id} className={`align-top ${isPicked ? "bg-ok-bg/50" : ""}`}>
+                    <Fragment key={g.id}>
+                    <tr
+                      onClick={openFromRow(g.id)}
+                      aria-current={editing === g.id ? "true" : undefined}
+                      className={`cursor-pointer align-top transition-colors ${isPicked ? "bg-ok-bg/50" : editing === g.id ? "bg-[#eef6ec]" : "hover:bg-subtle"}`}
+                    >
                       <td className="td pl-5 sm:pl-6">
                         {g.sale ? null : (
                           <input
@@ -210,6 +229,11 @@ export function BatchGoats({ batchId, batchName, goats, today, minDate }: { batc
                         {margin === null ? <span className="font-normal text-muted">—</span> : signedRupees(margin)}
                       </td>
                       <td className="td pr-5 text-right sm:pr-6">
+                        <div className="flex items-start justify-end gap-2">
+                        <button type="button" onClick={() => toggleEdit(g.id)} aria-expanded={editing === g.id} aria-label={`Edit ${g.tag}`} className="btn-secondary btn-sm gap-1.5 text-brand">
+                          <PencilIcon />
+                          Edit
+                        </button>
                         {/* Two-step so a stray tap can't undo a sale or delete a goat. */}
                         <details className="group relative inline-block text-left">
                           <summary className="btn-secondary btn-sm list-none [&::-webkit-details-marker]:hidden">{g.sale ? "Undo sale" : "Remove"}</summary>
@@ -221,8 +245,17 @@ export function BatchGoats({ batchId, batchName, goats, today, minDate }: { batc
                             </button>
                           </form>
                         </details>
+                        </div>
                       </td>
                     </tr>
+                    {editing === g.id ? (
+                      <tr>
+                        <td colSpan={9} className="px-5 pb-4 sm:px-6">
+                          <GoatEditForm goat={g} today={today} minDate={minDate} onDone={closeEdit} />
+                        </td>
+                      </tr>
+                    ) : null}
+                    </Fragment>
                   );
                 })}
               </tbody>

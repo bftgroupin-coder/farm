@@ -548,3 +548,85 @@ test.describe("Empty farm", () => {
     await expect(page.getByText("1 batch · 1 goat on farm")).toBeVisible();
   });
 });
+
+test.describe("Editing goats and batches", () => {
+  test("Edit corrects a goat's ID, weight and price", async ({ page }) => {
+    await openBatch(page, "Batch 2");
+    const id = goat("G005")!.id;
+    await page.getByRole("button", { name: "Edit G005" }).click();
+    const form = page.getByRole("form", { name: "Edit G005" });
+    await expect(form.getByLabel("Goat ID")).toHaveValue("G005");
+    // An unsold goat has no sale fields.
+    await expect(form.getByLabel("Sale amount (₹)")).toHaveCount(0);
+    await form.getByLabel("Goat ID").fill("g015");
+    await form.getByLabel("Weight (kg)").fill("19.5");
+    await form.getByLabel("Purchase price (₹)").fill("3100");
+    await form.getByRole("button", { name: "Save changes" }).click();
+
+    await expect(form).toHaveCount(0);
+    await expect(goatRow(page, "G015")).toContainText("19.5 kg");
+    expect(readFarm().goats.find((g) => g.id === id)).toMatchObject({ tag: "G015", purchaseWeight: 19.5, purchasePrice: 3100 });
+  });
+
+  test("clicking a goat's row opens it for editing; Cancel closes it", async ({ page }) => {
+    await openBatch(page, "Batch 2");
+    await goatRow(page, "G002").getByRole("cell", { name: "G002", exact: true }).click();
+    const form = page.getByRole("form", { name: "Edit G002" });
+    await expect(form).toBeVisible();
+    await form.getByRole("button", { name: "Cancel" }).click();
+    await expect(form).toHaveCount(0);
+  });
+
+  test("an ID already on the register is refused", async ({ page }) => {
+    await openBatch(page, "Batch 2");
+    await page.getByRole("button", { name: "Edit G005" }).click();
+    const form = page.getByRole("form", { name: "Edit G005" });
+    await form.getByLabel("Goat ID").fill("G001");
+    await form.getByRole("button", { name: "Save changes" }).click();
+    await expect(form.locator("p[aria-live=polite]")).toHaveText("G001 is already on the register. Use a different ID.");
+    expect(goat("G005")).toBeTruthy();
+  });
+
+  test("a sold goat's sale can be corrected", async ({ page }) => {
+    await openBatch(page, "Batch 1");
+    await page.getByRole("button", { name: "Edit G006" }).click();
+    const form = page.getByRole("form", { name: "Edit G006" });
+    await form.getByLabel("Sale amount (₹)").fill("5000");
+    await form.getByLabel("Sold to (optional)").fill("Market trader");
+    await form.getByRole("button", { name: "Save changes" }).click();
+    await expect(form).toHaveCount(0);
+    expect(goat("G006")!.sale).toMatchObject({ amount: 5000, buyer: "Market trader" });
+    await expect(goatRow(page, "G006")).toContainText("₹5,000");
+  });
+
+  test("Edit batch renames it and moves its purchase date; its goats follow", async ({ page }) => {
+    await openBatch(page, "Batch 2");
+    const newDate = addDays(todayISO(), -70);
+    await page.getByRole("button", { name: "Edit Batch 2" }).click();
+    const form = page.getByRole("form", { name: "Edit Batch 2" });
+    await form.getByLabel("Batch name").fill("Spring batch");
+    await form.getByLabel("Purchase date").fill(newDate);
+    await form.getByLabel("Bought from (optional)").fill("Ramesh");
+    await form.getByRole("button", { name: "Save changes" }).click();
+
+    await expect(page.getByRole("heading", { level: 2, name: /^Spring batch/ })).toBeVisible();
+    const db = readFarm();
+    const batch = db.goatBatches.find((b) => b.name === "Spring batch")!;
+    expect(batch).toMatchObject({ purchaseDate: newDate, seller: "Ramesh" });
+    expect(db.goats.filter((g) => g.batchId === batch.id).every((g) => g.purchaseDate === newDate)).toBe(true);
+  });
+
+  test("a batch can't be dated after one of its sales, or take another batch's name", async ({ page }) => {
+    await openBatch(page, "Batch 1");
+    await page.getByRole("button", { name: "Edit Batch 1" }).click();
+    const form = page.getByRole("form", { name: "Edit Batch 1" });
+    await form.getByLabel("Purchase date").fill(todayISO());
+    await form.getByRole("button", { name: "Save changes" }).click();
+    await expect(form.locator("p[aria-live=polite]")).toContainText("must have been bought on or before then");
+
+    await form.getByLabel("Purchase date").fill(readFarm().goatBatches.find((b) => b.name === "Batch 1")!.purchaseDate);
+    await form.getByLabel("Batch name").fill("Batch 2");
+    await form.getByRole("button", { name: "Save changes" }).click();
+    await expect(form.locator("p[aria-live=polite]")).toHaveText("There is already a batch called Batch 2. Choose another name.");
+  });
+});
