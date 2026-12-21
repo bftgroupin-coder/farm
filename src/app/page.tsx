@@ -31,7 +31,7 @@ export default function LoginPage({ searchParams }: PageProps<"/">) {
 
       <div className="flex flex-col gap-1.5">
         <h2 className="text-2xl font-semibold">Log in</h2>
-        <p className="text-sm text-muted">Enter the farm owner&apos;s username or email, and password.</p>
+        <p className="text-sm text-muted">Enter the farm owner&apos;s username and password.</p>
       </div>
 
       <Suspense fallback={null}>
@@ -39,7 +39,7 @@ export default function LoginPage({ searchParams }: PageProps<"/">) {
       </Suspense>
 
       <ActionForm action={login} className="flex flex-col gap-5" aria-label="Log in">
-        <Field label="Username or email" htmlFor="username">
+        <Field label="Username" htmlFor="username">
           <input id="username" name="username" className="input" required autoComplete="username" autoCapitalize="none" spellCheck={false} />
         </Field>
 

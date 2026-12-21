@@ -13,7 +13,7 @@ test.describe("Log in", () => {
     await page.goto("/");
     await expect(page).toHaveTitle("Log in · Farm Management");
     await expect(page.getByRole("heading", { name: "Log in" })).toBeVisible();
-    await expect(page.getByLabel("Username or email")).toBeVisible();
+    await expect(page.getByLabel("Username", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: "Forgot password?" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Create account" })).toHaveCount(0);
   });
@@ -24,7 +24,7 @@ test.describe("Log in", () => {
     await expect(page.getByRole("navigation", { name: "Main" }).getByText(OWNER.name)).toBeVisible();
   });
 
-  test("username is not case sensitive and the saved email also works", async ({ page }) => {
+  test("username is not case sensitive, but the email does not log in", async ({ page }) => {
     updateFarm((db) => {
       db.users.find((u) => u.role === "authority")!.email = "owner@example.com";
     });
@@ -33,7 +33,7 @@ test.describe("Log in", () => {
 
     await page.context().clearCookies();
     await logIn(page, "owner@example.com", OWNER.password);
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(formMessage(page)).toHaveText("Wrong username or password.");
   });
 
   test("a wrong password is refused", async ({ page }) => {
@@ -98,10 +98,10 @@ test.describe("Owner pages need a login", () => {
     });
   }
 
-  test("CSV reports refuse a signed-out visitor", async ({ request }) => {
+  test("PDF reports refuse a signed-out visitor", async ({ request }) => {
     for (const path of ["/milk/report", "/expenses/report", "/profit/report", "/salary/report"]) {
       const res = await request.get(path, { maxRedirects: 0 });
-      expect(res.headers()["content-type"] ?? "", path).not.toContain("text/csv");
+      expect(res.headers()["content-type"] ?? "", path).not.toContain("application/pdf");
     }
   });
 

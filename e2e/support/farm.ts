@@ -73,7 +73,7 @@ export function thisMonth(): string {
 
 export async function logIn(page: Page, username: string = OWNER.username, password: string = OWNER.password) {
   await page.goto("/");
-  await page.getByLabel("Username or email").fill(username);
+  await page.getByLabel("Username", { exact: true }).fill(username);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Log in" }).click();
 }

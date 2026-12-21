@@ -16,8 +16,7 @@ export async function login(_prev: ActionState, fd: FormData): Promise<ActionSta
   if (!username || !password) return { error: "Enter your username and password." };
 
   const db = await readDb();
-  // The username or the saved email both work, since Forgot password asks for the email.
-  const user = db.users.find((u) => u.username === username || (u.email && u.email === username));
+  const user = db.users.find((u) => u.username === username);
   const valid = user ? await verifyPassword(password, user.passwordHash) : false;
   if (!user || !valid) return { error: "Wrong username or password." };
   if (!user.active) return { error: "This account has been switched off." };
