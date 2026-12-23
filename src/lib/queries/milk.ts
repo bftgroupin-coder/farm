@@ -19,7 +19,7 @@ export interface MilkPeriodView {
 /** One day's saved entries, so a wrong one can be deleted and entered again. */
 export interface MilkDayView {
   date: string;
-  milk: { id: string; session: MilkSession; litres: number; fat?: number; by: string }[];
+  milk: { id: string; session: MilkSession; litres: number; fat?: number; snf?: number; by: string }[];
   supply: { id: string; buyer: string; litres: number; rate: number; by: string }[];
 }
 

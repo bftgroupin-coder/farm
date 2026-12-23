@@ -247,7 +247,7 @@ function DayEntries({ day, today, view, closeHref }: { day: string; today: strin
               id={m.id}
               kind="milk"
               title={`${m.session} milking · ${litres(m.litres)}`}
-              detail={`${m.fat ? `Fat ${m.fat}% · ` : ""}recorded by ${m.by}`}
+              detail={[m.fat && `Fat ${m.fat}%`, m.snf && `SNF ${m.snf}%`, `recorded by ${m.by}`].filter(Boolean).join(" · ")}
               editor={(done) => <MilkEntryEdit entry={m} onDone={done} />}
             />
           ))}
@@ -377,7 +377,7 @@ function MilkEntryEdit({ entry, onDone }: { entry: MilkDayView["milk"][number]; 
     <form action={action} aria-label={`Edit ${entry.session} milking`} className="flex flex-col gap-3 rounded-xl border-2 border-brand p-4">
       <input type="hidden" name="id" value={entry.id} />
       <input type="hidden" name="kind" value="milk" />
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3">
         <EditField id={`${id}-session`} label="Session">
           <select id={`${id}-session`} name="session" defaultValue={entry.session} className="input">
             {MILK_SESSIONS.map((s) => (
@@ -390,6 +390,9 @@ function MilkEntryEdit({ entry, onDone }: { entry: MilkDayView["milk"][number]; 
         </EditField>
         <EditField id={`${id}-fat`} label="Fat %">
           <input id={`${id}-fat`} name="fat" type="number" step="any" min={0.1} max={15} defaultValue={entry.fat ?? ""} className="input" />
+        </EditField>
+        <EditField id={`${id}-snf`} label="SNF %">
+          <input id={`${id}-snf`} name="snf" type="number" step="any" min={0.1} max={15} defaultValue={entry.snf ?? ""} className="input" />
         </EditField>
       </div>
       <EditButtons onCancel={onDone} />

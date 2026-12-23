@@ -126,8 +126,8 @@ export async function buildSeed(demo: boolean): Promise<FarmData> {
   yields.forEach(([am, pm], i) => {
     const date = addDays(today, i - 6);
     data.milk.push(
-      { id: randomUUID(), date, session: "Morning", litres: am!, fat: 4.1, recordedBy: staffId },
-      { id: randomUUID(), date, session: "Evening", litres: pm!, fat: 4.3, recordedBy: staffId },
+      { id: randomUUID(), date, session: "Morning", litres: am!, fat: 4.1, snf: 8.5, recordedBy: staffId },
+      { id: randomUUID(), date, session: "Evening", litres: pm!, fat: 4.3, snf: 8.6, recordedBy: staffId },
     );
     data.supply.push({ id: randomUUID(), date, buyer: "Dairy collection centre", litres: am! + pm! - 22, rate: 44, recordedBy: staffId });
   });
@@ -138,8 +138,8 @@ export async function buildSeed(demo: boolean): Promise<FarmData> {
     const am = 200 + ((daysAgo * 7) % 19);
     const pm = 158 + ((daysAgo * 5) % 15);
     data.milk.push(
-      { id: randomUUID(), date, session: "Morning", litres: am, fat: 4.1, recordedBy: staffId },
-      { id: randomUUID(), date, session: "Evening", litres: pm, fat: 4.3, recordedBy: staffId },
+      { id: randomUUID(), date, session: "Morning", litres: am, fat: 4.1, snf: 8.5, recordedBy: staffId },
+      { id: randomUUID(), date, session: "Evening", litres: pm, fat: 4.3, snf: 8.6, recordedBy: staffId },
     );
     data.supply.push({ id: randomUUID(), date, buyer: "Dairy collection centre", litres: am + pm - 22, rate: daysAgo > 90 ? 42 : 44, recordedBy: staffId });
   }

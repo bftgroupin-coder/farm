@@ -1,5 +1,5 @@
 import "server-only";
-import { collection, NO_MONGO_ID } from "@/lib/collections";
+import { collection, NO_MONGO_ID, toUpdate } from "@/lib/collections";
 import { mutate, readDb } from "@/lib/db";
 import { FormError } from "@/lib/form";
 import { mongoEnabled } from "@/lib/mongo";
@@ -26,7 +26,8 @@ interface MilkStore {
   updateSupply(id: string, changes: SupplyChanges): Promise<void>;
 }
 
-export type MilkChanges = Pick<MilkRecord, "session" | "litres" | "fat">;
+/** A fat or SNF left undefined is cleared from the record. */
+export type MilkChanges = Pick<MilkRecord, "session" | "litres" | "fat" | "snf">;
 export type SupplyChanges = Pick<SupplyRecord, "buyer" | "litres" | "rate">;
 
 const GONE = "That entry no longer exists. Reload the page.";
@@ -60,14 +61,14 @@ const local: MilkStore = {
       return found;
     });
   },
-  async updateMilk(id, { fat, ...changes }, check) {
+  async updateMilk(id, changes, check) {
     await mutate((db) => {
       const m = db.milk.find((x) => x.id === id);
       if (!m) throw new FormError(GONE);
       check(db.milk.filter((x) => x.date === m.date && x.id !== id));
       Object.assign(m, changes);
-      if (fat != null) m.fat = fat;
-      else delete m.fat;
+      if (changes.fat == null) delete m.fat;
+      if (changes.snf == null) delete m.snf;
     });
   },
   async updateSupply(id, changes) {
@@ -98,12 +99,13 @@ const mongo: MilkStore = {
   async removeSupply(id) {
     return (await collection("supply")).findOneAndDelete({ id }, { projection: { _id: 0 } });
   },
-  async updateMilk(id, { fat, ...changes }, check) {
+  async updateMilk(id, changes, check) {
     const milk = await collection("milk");
     const m = await milk.findOne({ id }, NO_MONGO_ID);
     if (!m) throw new FormError(GONE);
     check(await milk.find({ date: m.date, id: { $ne: id } }, NO_MONGO_ID).toArray());
-    await milk.updateOne({ id }, fat != null ? { $set: { ...changes, fat } } : { $set: changes, $unset: { fat: "" } });
+    // Always name fat and SNF, so an emptied box clears the saved value.
+    await milk.updateOne({ id }, toUpdate({ ...changes, fat: changes.fat, snf: changes.snf }));
   },
   async updateSupply(id, changes) {
     const res = await (await collection("supply")).updateOne({ id }, { $set: changes });

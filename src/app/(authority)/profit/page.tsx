@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { MonthPicker } from "@/components/month-picker";
 import { Breakdown, Legend, SectionBars, Trend } from "@/components/profit-charts";
-import { Card, PageSkeleton } from "@/components/ui";
+import { Card, Kpi, PageSkeleton } from "@/components/ui";
 import { requireAuthority } from "@/lib/auth";
 import { loadLedger } from "@/lib/data/profit";
 import { formatMonth, todayISO } from "@/lib/dates";
@@ -82,7 +82,7 @@ async function ProfitAndLoss({ searchParams }: { searchParams: PageProps<"/profi
               href={href(t)}
               scroll={false}
               aria-current={on ? "page" : undefined}
-              className={`flex min-h-11 items-center rounded-[9px] px-5 text-[15px] no-underline ${
+              className={`flex min-h-11 items-center rounded-[9px] px-3 text-[15px] no-underline sm:px-5 ${
                 on ? "bg-surface font-semibold text-ink shadow-sm hover:text-ink" : "font-medium text-muted hover:text-ink"
               }`}
             >
@@ -109,9 +109,9 @@ function Kpis({ now, before, scope }: { now: Totals; before: Totals; scope: stri
   const change = now.profit - before.profit;
   return (
     <section aria-label="Summary" className="stat-grid">
-      <Tile label="Income" value={rupees(now.income)} sub={scope} />
-      <Tile label="Expenses" value={rupees(now.expense)} sub={scope} />
-      <Tile
+      <Kpi label="Income" value={rupees(now.income)} sub={scope} />
+      <Kpi label="Expenses" value={rupees(now.expense)} sub={scope} />
+      <Kpi
         label={now.profit < 0 ? "Loss" : "Profit"}
         value={signedRupees(now.profit)}
         tone={now.profit < 0 ? "loss" : "profit"}
@@ -121,18 +121,8 @@ function Kpis({ now, before, scope }: { now: Totals; before: Totals; scope: stri
           </>
         }
       />
-      <Tile label="Profit margin" value={marginText(now)} sub="Profit as % of income" />
+      <Kpi label="Profit margin" value={marginText(now)} sub="Profit as % of income" />
     </section>
-  );
-}
-
-function Tile({ label, value, sub, tone }: { label: string; value: string; sub: React.ReactNode; tone?: "profit" | "loss" }) {
-  return (
-    <div className="card flex flex-col gap-2 p-5">
-      <span className="text-sm font-medium text-muted">{label}</span>
-      <span className={`font-display text-3xl font-semibold ${tone === "loss" ? "text-loss" : tone === "profit" ? "text-ok-fg" : ""}`}>{value}</span>
-      <span className="text-[13px] text-muted">{sub}</span>
-    </div>
   );
 }
 

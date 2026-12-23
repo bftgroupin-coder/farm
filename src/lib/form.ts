@@ -15,14 +15,15 @@ export function optionalText(fd: FormData, key: string, max = 500): string | und
   return text(fd, key, { max }) || undefined;
 }
 
-export function num(fd: FormData, key: string, { required = false, min = 0, max = 1e9 } = {}): number | undefined {
+/** `name` is how messages call the field, when its key reads badly (e.g. "SNF" for `snf`). */
+export function num(fd: FormData, key: string, { required = false, min = 0, max = 1e9, name = label(key) } = {}): number | undefined {
   const raw = String(fd.get(key) ?? "").trim();
   if (!raw) {
-    if (required) throw new FormError(`Please enter ${label(key)}.`);
+    if (required) throw new FormError(`Please enter ${name}.`);
     return undefined;
   }
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < min || n > max) throw new FormError(`${cap(label(key))} must be a number between ${min} and ${max}.`);
+  if (!Number.isFinite(n) || n < min || n > max) throw new FormError(`${cap(name)} must be a number between ${min} and ${max}.`);
   return n;
 }
 

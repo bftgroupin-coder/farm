@@ -8,6 +8,7 @@ import * as cows from "@/lib/data/cows";
 import { todayISO } from "@/lib/dates";
 import { currentPregnancy, owesCalfToSeller } from "@/lib/farm";
 import { date, FormError, num, oneOf, optionalText, text } from "@/lib/form";
+import { rupees } from "@/lib/format";
 import {
   CALF_SEXES,
   COW_SOURCES,
@@ -124,7 +125,8 @@ export async function setCowPrice(_prev: ActionState, fd: FormData): Promise<Act
   return run(async () => {
     const price = num(fd, "price", { max: 1e8 });
     const cow = await cows.setPrice(text(fd, "cowId", { required: true }), price);
-    return price === undefined ? `Price cleared for ${cow.name}` : `Price saved for ${cow.name}`;
+    if (price !== undefined) return `Price saved for ${cow.name}`;
+    return cow.boughtPrice != null ? `${cow.name}'s price is back to the ${rupees(cow.boughtPrice)} paid for her` : `Price cleared for ${cow.name}`;
   });
 }
 

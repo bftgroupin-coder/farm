@@ -447,6 +447,30 @@ test.describe("Price", () => {
     await expect(form).toContainText("Current: Not set");
     expect(cow("C-036").price).toBeUndefined();
   });
+
+  test("a bought cow's price starts at what was paid for her", async ({ page }) => {
+    await openCows(page);
+    await expect(herdRows(page).filter({ hasText: "Sundari" })).toContainText("₹50,000");
+
+    await openCow(page, "C-019");
+    const form = page.getByRole("form", { name: "Price for Sundari" });
+    await expect(form).toContainText("Current: ₹50,000");
+    await expect(form).toContainText("The ₹50,000 you paid for her.");
+    await expect(form.getByLabel("Price (₹)")).toHaveValue("50000");
+
+    await form.getByLabel("Price (₹)").fill("56000");
+    await form.getByRole("button", { name: "Save price" }).click();
+    await expect(formMessage(page).filter({ hasText: "Price saved for Sundari" })).toBeVisible();
+    await expect(form).toContainText("Current: ₹56,000");
+    await expect(form).toContainText("You paid ₹50,000 for her.");
+    expect(cow("C-019").price).toBe(56000);
+
+    await form.getByLabel("Price (₹)").fill("");
+    await form.getByRole("button", { name: "Save price" }).click();
+    await expect(formMessage(page).filter({ hasText: "Sundari's price is back to the ₹50,000 paid for her" })).toBeVisible();
+    await expect(form).toContainText("Current: ₹50,000");
+    expect(cow("C-019").price).toBeUndefined();
+  });
 });
 
 test.describe("Health records and vaccinations", () => {

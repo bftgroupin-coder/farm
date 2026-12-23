@@ -3,7 +3,7 @@ import { STAGE_TONE } from "@/components/calf-section";
 import { milkText, shedNames } from "@/components/cow-page";
 import { listCows, listVaccinations } from "@/lib/data/cows";
 import { ageFrom, todayISO } from "@/lib/dates";
-import { CALF_STAGE_LABEL, cowStatus, currentPregnancy, OPEN_CALF_STAGES } from "@/lib/farm";
+import { CALF_STAGE_LABEL, cowPrice, cowStatus, currentPregnancy, OPEN_CALF_STAGES } from "@/lib/farm";
 import type { HerdView } from "@/lib/queries/cows";
 
 /** The herd list as the Cows page and /api/cows serve it: every cow, with status and age worked out for today. */
@@ -23,7 +23,7 @@ export async function herdView(): Promise<HerdView> {
         status: cowStatus(cow, vaccinations, today),
         calf: stage && OPEN_CALF_STAGES.includes(stage) ? { label: CALF_STAGE_LABEL[stage], tone: STAGE_TONE[stage] } : null,
         milk: milkText(cow),
-        price: cow.price ?? null,
+        price: cowPrice(cow) ?? null,
       };
     }),
     sheds: shedNames(cows),

@@ -1,6 +1,6 @@
 import "server-only";
 import { MongoServerError } from "mongodb";
-import { collection, NO_MONGO_ID } from "@/lib/collections";
+import { collection, NO_MONGO_ID, toUpdate } from "@/lib/collections";
 import { FormError } from "@/lib/form";
 import type { HealthRecord, Vaccination } from "@/lib/types";
 import type { CowStore } from "./cows";
@@ -9,20 +9,6 @@ import type { CowStore } from "./cows";
 
 const DUPLICATE_KEY = 11000;
 const RECORD_GONE = "That record no longer exists. Reload the page.";
-
-/** Split changes into $set and $unset: an undefined value clears the field. */
-function toUpdate(changes: object) {
-  const set: Record<string, unknown> = {};
-  const unset: Record<string, ""> = {};
-  for (const [key, value] of Object.entries(changes)) {
-    if (value === undefined) unset[key] = "";
-    else set[key] = value;
-  }
-  return {
-    ...(Object.keys(set).length ? { $set: set } : {}),
-    ...(Object.keys(unset).length ? { $unset: unset } : {}),
-  };
-}
 
 async function assertCowExists(cowId: string) {
   if (!(await (await collection("cows")).countDocuments({ id: cowId }, { limit: 1 }))) {

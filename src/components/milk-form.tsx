@@ -68,11 +68,14 @@ export function MilkForm({
             ))}
           </select>
         </Field>
-        <Field label="Litres collected" htmlFor="m-litres">
+        <Field label="Litres collected" htmlFor="m-litres" className="col-span-2">
           <input id="m-litres" name="litres" type="number" min={0.1} step="any" inputMode="decimal" placeholder="0.0" className="input" />
         </Field>
         <Field label="Fat %" htmlFor="m-fat">
           <input id="m-fat" name="fat" type="number" min={0.1} max={15} step="any" inputMode="decimal" placeholder="e.g. 4.2" className="input" />
+        </Field>
+        <Field label="SNF %" htmlFor="m-snf">
+          <input id="m-snf" name="snf" type="number" min={0.1} max={15} step="any" inputMode="decimal" placeholder="e.g. 8.5" className="input" />
         </Field>
       </div>
 
@@ -132,9 +135,9 @@ export function MilkForm({
   );
 }
 
-function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: React.ReactNode }) {
+function Field({ label, htmlFor, children, className = "" }: { label: string; htmlFor: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className={`flex min-w-0 flex-col gap-1.5 ${className}`}>
       <label htmlFor={htmlFor} className="label">
         {label}
       </label>

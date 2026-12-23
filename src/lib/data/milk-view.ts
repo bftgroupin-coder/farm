@@ -32,7 +32,14 @@ export async function milkDayView(date: string): Promise<MilkDayView> {
     milk: milk
       .filter((m) => m.date === date)
       .sort((a, b) => MILK_SESSIONS.indexOf(a.session) - MILK_SESSIONS.indexOf(b.session))
-      .map((m) => ({ id: m.id, session: m.session, litres: m.litres, ...(m.fat ? { fat: m.fat } : {}), by: by(m.recordedBy) })),
+      .map((m) => ({
+        id: m.id,
+        session: m.session,
+        litres: m.litres,
+        ...(m.fat ? { fat: m.fat } : {}),
+        ...(m.snf ? { snf: m.snf } : {}),
+        by: by(m.recordedBy),
+      })),
     supply: supply.filter((r) => r.date === date).map((r) => ({ id: r.id, buyer: r.buyer, litres: r.litres, rate: r.rate, by: by(r.recordedBy) })),
   };
 }

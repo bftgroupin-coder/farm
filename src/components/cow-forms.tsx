@@ -2,6 +2,7 @@ import Link from "next/link";
 import { deleteHealthRecord, deleteVaccination, removeCow, saveHealthRecord, saveVaccination, setCowPrice } from "@/app/actions/cows";
 import { ActionForm, SubmitButton } from "@/components/action-form";
 import { DeleteSummary, Field, RowAction } from "@/components/ui";
+import { cowPrice } from "@/lib/farm";
 import { rupees } from "@/lib/format";
 import type { Cow, HealthRecord, Vaccination } from "@/lib/types";
 
@@ -18,6 +19,7 @@ const COMMON_VACCINES = [
 ];
 
 export function PriceForm({ cow }: { cow: Cow }) {
+  const price = cowPrice(cow);
   return (
     <ActionForm action={setCowPrice} aria-label={`Price for ${cow.name}`} className="flex flex-col gap-2 rounded-xl border border-line p-4">
       <input type="hidden" name="cowId" value={cow.id} />
@@ -26,13 +28,20 @@ export function PriceForm({ cow }: { cow: Cow }) {
           Price (₹)
         </label>
         <span className="text-[13px] text-muted">
-          Current: <span className="font-semibold text-ink">{cow.price != null ? rupees(cow.price) : "Not set"}</span>
+          Current: <span className="font-semibold text-ink">{price != null ? rupees(price) : "Not set"}</span>
         </span>
       </div>
       <div className="flex gap-2.5">
-        <input id="cow-price" name="price" type="number" min={0} step={500} placeholder="e.g. 65000" defaultValue={cow.price ?? ""} className="input min-w-0 flex-1" />
+        <input id="cow-price" name="price" type="number" min={0} step={500} placeholder="e.g. 65000" defaultValue={price ?? ""} className="input min-w-0 flex-1" />
         <SubmitButton className="btn-primary whitespace-nowrap">Save price</SubmitButton>
       </div>
+      {cow.boughtPrice != null ? (
+        <p className="text-[13px] text-muted">
+          {cow.price == null
+            ? `The ${rupees(cow.boughtPrice)} you paid for her. Change it when her value goes up or down.`
+            : `You paid ${rupees(cow.boughtPrice)} for her.`}
+        </p>
+      ) : null}
     </ActionForm>
   );
 }

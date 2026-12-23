@@ -96,6 +96,16 @@
 @utility stat-grid {
   @apply grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(200px,1fr))] sm:gap-4;
 }
+/* A tile's number. Kpi sets --chars to the value's length and makes the tile a size
+   container, so a long amount (₹10,00,88,988) shrinks to fit the tile on one line
+   instead of spilling out of it; short values stay full size. */
+@utility kpi-value {
+  font-size: clamp(1rem, 100cqi / (var(--chars, 6) * 0.56), 1.5rem);
+  line-height: 1.2;
+  @variant sm {
+    font-size: clamp(1rem, 100cqi / (var(--chars, 6) * 0.56), 1.875rem);
+  }
+}
 @utility th {
   @apply px-4 py-3 text-left text-[13px] font-semibold text-muted;
 }

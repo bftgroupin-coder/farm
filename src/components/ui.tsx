@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { DisplayStatus } from "@/lib/farm";
 import { ShallowLink } from "./shallow-link";
 
@@ -132,11 +132,18 @@ export function CardTitle({ children, action }: { children: ReactNode; action?: 
   );
 }
 
-export function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: string; tone?: "warn" | "bad" }) {
+const KPI_TONES = { warn: "text-warn-fg", bad: "text-bad-fg", profit: "text-ok-fg", loss: "text-loss" } as const;
+
+export function Kpi({ label, value, sub, tone }: { label: string; value: string; sub?: ReactNode; tone?: keyof typeof KPI_TONES }) {
   return (
-    <div className="card flex min-w-0 flex-col gap-2 p-4 sm:p-5">
+    <div className="card @container flex min-w-0 flex-col gap-2 p-4 sm:p-5">
       <span className="text-sm font-medium text-muted">{label}</span>
-      <span className={`font-display text-2xl font-semibold [overflow-wrap:anywhere] sm:text-3xl ${tone === "warn" ? "text-warn-fg" : tone === "bad" ? "text-bad-fg" : ""}`}>{value}</span>
+      <span
+        style={{ "--chars": value.length } as CSSProperties}
+        className={`kpi-value font-display font-semibold tabular-nums [overflow-wrap:anywhere] ${tone ? KPI_TONES[tone] : ""}`}
+      >
+        {value}
+      </span>
       {sub ? <span className="text-[13px] text-muted">{sub}</span> : null}
     </div>
   );

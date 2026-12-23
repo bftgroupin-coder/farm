@@ -44,7 +44,7 @@ export interface Cow {
   lactation: Lactation;
   avgMilk?: number;
   lastCalving?: string;
-  /** Current asking / book value in rupees. Unset until the owner enters one. */
+  /** Current asking / book value in rupees. Unset means the price paid (see `cowPrice`). */
   price?: number;
   notes?: string;
   /** Where she came from. Unset for cows added before this was asked. */
@@ -190,6 +190,8 @@ export interface MilkRecord {
   session: MilkSession;
   litres: number;
   fat?: number;
+  /** Solids-not-fat %, from the milk test like fat. */
+  snf?: number;
   recordedBy: string;
 }
 

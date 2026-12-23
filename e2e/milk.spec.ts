@@ -127,7 +127,7 @@ test.describe("Milk Production: summary and records", () => {
     await expect(entries).toContainText(`Evening milking · ${L(t.evening)}`);
     await expect(entries).toContainText(`Supply to Dairy collection centre · ${L(t.supplied)}`);
     await expect(entries).toContainText("recorded by Suresh M.");
-    await expect(entries).toContainText("Fat 4.1%");
+    await expect(entries).toContainText("Fat 4.1% · SNF 8.5%");
 
     // The form follows the picked day.
     await expect(page.getByLabel("Date")).toHaveValue(yesterday);
@@ -185,6 +185,7 @@ test.describe("Milk Production: Record milk form", () => {
     await page.getByLabel("Session").selectOption("Morning");
     await page.getByLabel("Litres collected").fill("12.5");
     await page.getByLabel("Fat %").fill("4.2");
+    await page.getByLabel("SNF %").fill("8.6");
     await page.getByLabel("Litres supplied").fill("10");
     await page.getByLabel("Rate per litre (₹)").fill("45");
     await page.getByRole("button", { name: "Save entry" }).click();
@@ -193,7 +194,7 @@ test.describe("Milk Production: Record milk form", () => {
       `Morning milking of 12.5 L and supply of 10 L to Dairy collection centre saved for ${shortDate(day)}.`,
     );
     const db = readFarm();
-    expect(db.milk.filter((m) => m.date === day)).toEqual([expect.objectContaining({ session: "Morning", litres: 12.5, fat: 4.2 })]);
+    expect(db.milk.filter((m) => m.date === day)).toEqual([expect.objectContaining({ session: "Morning", litres: 12.5, fat: 4.2, snf: 8.6 })]);
     expect(db.supply.filter((s) => s.date === day)).toEqual([expect.objectContaining({ buyer: "Dairy collection centre", litres: 10, rate: 45 })]);
     expect(db.milk.find((m) => m.date === day)!.recordedBy).toBe(db.users.find((u) => u.role === "authority")!.id);
 
@@ -227,6 +228,7 @@ test.describe("Milk Production: Record milk form", () => {
     await expect(formMessage(page)).toHaveText(`Evening milking of 180 L saved for ${shortDate(day)}.`);
     expect(readFarm().milk.filter((m) => m.date === day)).toEqual([expect.objectContaining({ session: "Evening", litres: 180 })]);
     expect(readFarm().milk.find((m) => m.date === day)!.fat).toBeUndefined();
+    expect(readFarm().milk.find((m) => m.date === day)!.snf).toBeUndefined();
     expect(readFarm().supply.filter((s) => s.date === day)).toHaveLength(0);
   });
 
@@ -260,6 +262,7 @@ test.describe("Milk Production: Record milk form", () => {
   const invalid: { name: string; fill: Record<string, string>; error: string }[] = [
     { name: "an empty form", fill: { "Rate per litre (₹)": "" }, error: "Enter the litres collected, the litres supplied, or both." },
     { name: "fat % without litres", fill: { "Fat %": "4", "Rate per litre (₹)": "" }, error: "Enter the litres collected along with the fat %." },
+    { name: "SNF % without litres", fill: { "SNF %": "8.5", "Rate per litre (₹)": "" }, error: "Enter the litres collected along with the SNF %." },
     { name: "litres supplied without a buyer", fill: { "Supplied to": "", "Litres supplied": "10" }, error: "Please fill in who the milk was supplied to." },
     { name: "litres supplied without a rate", fill: { "Litres supplied": "10", "Rate per litre (₹)": "" }, error: "Please enter the rate per litre." },
   ];
@@ -296,6 +299,17 @@ test.describe("Milk Production: Record milk form", () => {
     await page.getByLabel("Rate per litre (₹)").fill("");
     await page.getByRole("button", { name: "Save entry" }).click();
     await expect(formMessage(page)).toHaveText("Fat must be a number between 0.1 and 15.");
+  });
+
+  test("the server refuses SNF above 15%", async ({ page }) => {
+    await page.goto("/milk");
+    await dropBrowserLimit(page, "m-snf", "max");
+    await page.getByLabel("Date").fill(addDays(todayISO(), -204));
+    await page.getByLabel("Litres collected").fill("10");
+    await page.getByLabel("SNF %").fill("20");
+    await page.getByLabel("Rate per litre (₹)").fill("");
+    await page.getByRole("button", { name: "Save entry" }).click();
+    await expect(formMessage(page)).toHaveText("SNF must be a number between 0.1 and 15.");
   });
 
   test("the browser blocks a date after today", async ({ page }) => {
@@ -469,21 +483,42 @@ test.describe("Milk Production: quick switching", () => {
 test.describe("Milk Production: editing entries", () => {
   test.beforeEach(() => resetFarm());
 
-  test("Edit corrects a milking's litres and fat; totals follow", async ({ page }) => {
+  test("Edit corrects a milking's litres, fat and SNF; totals follow", async ({ page }) => {
     const today = todayISO();
     const morning = readFarm().milk.find((m) => m.date === today && m.session === "Morning")!;
     await page.goto(`/milk?day=${today}`);
     const entries = page.getByRole("region", { name: `Entries on ${shortDate(today)}` });
     await entries.getByRole("button", { name: `Edit Morning milking · ${L(morning.litres)}` }).click();
     const form = entries.getByRole("form", { name: "Edit Morning milking" });
+    await expect(form.getByLabel("SNF %")).toHaveValue("8.5");
     await form.getByLabel("Litres").fill("150");
     await form.getByLabel("Fat %").fill("4.2");
+    await form.getByLabel("SNF %").fill("8.7");
     await form.getByRole("button", { name: "Save changes" }).click();
 
     await expect(entries.getByText(`Morning milking · ${L(150)}`)).toBeVisible();
-    expect(readFarm().milk.find((m) => m.id === morning.id)).toMatchObject({ litres: 150, fat: 4.2 });
+    await expect(entries).toContainText("Fat 4.2% · SNF 8.7%");
+    expect(readFarm().milk.find((m) => m.id === morning.id)).toMatchObject({ litres: 150, fat: 4.2, snf: 8.7 });
     const week = totals(addDays(today, -6), today);
     await expect(kpi(page, "Produced")).toHaveText(L(week.produced));
+  });
+
+  test("emptying fat and SNF in Edit removes them", async ({ page }) => {
+    const today = todayISO();
+    const evening = readFarm().milk.find((m) => m.date === today && m.session === "Evening")!;
+    await page.goto(`/milk?day=${today}`);
+    const entries = page.getByRole("region", { name: `Entries on ${shortDate(today)}` });
+    await entries.getByRole("button", { name: `Edit Evening milking · ${L(evening.litres)}` }).click();
+    const form = entries.getByRole("form", { name: "Edit Evening milking" });
+    await form.getByLabel("Fat %").fill("");
+    await form.getByLabel("SNF %").fill("");
+    await form.getByRole("button", { name: "Save changes" }).click();
+
+    await expect(form).toBeHidden();
+    const saved = readFarm().milk.find((m) => m.id === evening.id)!;
+    expect(saved.fat).toBeUndefined();
+    expect(saved.snf).toBeUndefined();
+    await expect(entries).not.toContainText("SNF 8.6%");
   });
 
   test("a milking can't be moved onto a session already recorded", async ({ page }) => {

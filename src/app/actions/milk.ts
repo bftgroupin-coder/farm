@@ -11,7 +11,7 @@ import { MILK_SESSIONS, type ActionState, type MilkRecord, type SupplyRecord } f
 import { run } from "./run";
 
 /**
- * The Record milk form: a milking (session + litres + fat), a supply to a
+ * The Record milk form: a milking (session + litres + fat + SNF), a supply to a
  * buyer (litres + rate), or both for the same date. Each half is optional,
  * but a half that is started must be complete. The buyer and rate boxes come
  * pre-filled, so the supply only counts as started once litres supplied are
@@ -24,18 +24,29 @@ export async function saveMilk(_prev: ActionState, fd: FormData): Promise<Action
     if (day > todayISO()) throw new FormError("You can't record milk for a future date.");
 
     const collected = num(fd, "litres", { min: 0.1, max: 10000 });
-    const fat = num(fd, "fat", { min: 0.1, max: 15 });
+    const { fat, snf } = readQuality(fd);
     const supplied = num(fd, "supplied", { min: 0.1, max: 10000 });
     const rate = num(fd, "rate", { min: 0, max: 1000 });
     const buyer = text(fd, "buyer", { max: 80 });
 
     if (collected == null && fat != null) throw new FormError("Enter the litres collected along with the fat %.");
+    if (collected == null && snf != null) throw new FormError("Enter the litres collected along with the SNF %.");
     if (collected == null && supplied == null) throw new FormError("Enter the litres collected, the litres supplied, or both.");
     if (supplied != null && !buyer) throw new FormError("Please fill in who the milk was supplied to.");
     if (supplied != null && rate == null) throw new FormError("Please enter the rate per litre.");
 
     const milk: MilkRecord | undefined =
-      collected != null ? { id: randomUUID(), date: day, session: oneOf(fd, "session", MILK_SESSIONS), litres: collected, fat, recordedBy: user.id } : undefined;
+      collected != null
+        ? {
+            id: randomUUID(),
+            date: day,
+            session: oneOf(fd, "session", MILK_SESSIONS),
+            litres: collected,
+            ...(fat != null ? { fat } : {}),
+            ...(snf != null ? { snf } : {}),
+            recordedBy: user.id,
+          }
+        : undefined;
     const supply: SupplyRecord | undefined =
       supplied != null ? { id: randomUUID(), date: day, buyer, litres: supplied, rate: rate!, recordedBy: user.id } : undefined;
 
@@ -62,7 +73,12 @@ export async function deleteMilkEntry(fd: FormData) {
   revalidatePath("/", "layout");
 }
 
-/** Correct a saved milking (session, litres, fat) or supply (buyer, litres, rate). */
+/** The milk test results: fat % and SNF %, each optional. */
+function readQuality(fd: FormData): Pick<MilkRecord, "fat" | "snf"> {
+  return { fat: num(fd, "fat", { min: 0.1, max: 15 }), snf: num(fd, "snf", { min: 0.1, max: 15, name: "SNF" }) };
+}
+
+/** Correct a saved milking (session, litres, fat, SNF) or supply (buyer, litres, rate). */
 export async function updateMilkEntry(_prev: ActionState, fd: FormData): Promise<ActionState> {
   await requireAuthority();
   return run(async () => {
@@ -75,7 +91,7 @@ export async function updateMilkEntry(_prev: ActionState, fd: FormData): Promise
       return `Supply to ${buyer} updated.`;
     }
     const session = oneOf(fd, "session", MILK_SESSIONS);
-    await updateMilk(id, { session, litres: num(fd, "litres", { required: true, min: 0.1, max: 10000 })!, fat: num(fd, "fat", { min: 0.1, max: 15 }) }, (others) => {
+    await updateMilk(id, { session, litres: num(fd, "litres", { required: true, min: 0.1, max: 10000 })!, ...readQuality(fd) }, (others) => {
       if (others.some((m) => m.session === session)) throw new FormError(`${session} milk for that day is already recorded. Change that entry instead.`);
     });
     return `${session} milking updated.`;

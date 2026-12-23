@@ -69,6 +69,20 @@ export async function collection<K extends CollectionName>(name: K): Promise<Col
 /** Projection that drops Mongo's `_id`, so results match the app's types. */
 export const NO_MONGO_ID = { projection: { _id: 0 } } as const;
 
+/** Split changes into $set and $unset: an undefined value clears the field. */
+export function toUpdate(changes: object) {
+  const set: Record<string, unknown> = {};
+  const unset: Record<string, ""> = {};
+  for (const [key, value] of Object.entries(changes)) {
+    if (value === undefined) unset[key] = "";
+    else set[key] = value;
+  }
+  return {
+    ...(Object.keys(set).length ? { $set: set } : {}),
+    ...(Object.keys(unset).length ? { $unset: unset } : {}),
+  };
+}
+
 const byId: IndexDescription = { key: { id: 1 }, name: "id_unique", unique: true };
 
 /** Indexes for each collection. `ensureIndexes` (scripts/db-setup.ts) creates them. */

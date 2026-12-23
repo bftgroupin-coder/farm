@@ -44,6 +44,14 @@ export const CALF_STAGE_LABEL: Record<CalfStage | "none", string> = {
   sold: "Calf sold",
 };
 
+/**
+ * What the cow is worth now: the price the owner set, or else what we paid
+ * for her, so a price entered when adding a bought cow isn't asked for again.
+ */
+export function cowPrice(cow: Cow): number | undefined {
+  return cow.price ?? cow.boughtPrice;
+}
+
 /** Whether this cow's calf should go back to the seller who sold us the cow. */
 export function owesCalfToSeller(cow: Cow): boolean {
   return cow.source === "bought" && cow.sellBack !== false && !!cow.seller;
